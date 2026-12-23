@@ -1,0 +1,20 @@
+#!/bin/sh
+# service lighttpd start|stop|restart|status
+conf=/etc/lighttpd/lighttpd.conf
+
+case "$1" in
+  start)
+    if pidof lighttpd >/dev/null; then echo "lighttpd is already running"; exit 0; fi
+    mkdir -p /var/log/lighttpd && chown lighttpd:lighttpd /var/log/lighttpd
+    /usr/sbin/lighttpd -tt -f $conf || exit 1
+    /usr/sbin/lighttpd -f $conf && echo "lighttpd started on port 80"
+    ;;
+  stop)
+    killall lighttpd 2>/dev/null && echo "lighttpd stopped" || echo "lighttpd is not running"
+    ;;
+  restart) sh "$0" stop; sleep 1; sh "$0" start ;;
+  status)
+    if p=$(pidof lighttpd); then echo "lighttpd is running (pid $p)"; else echo "lighttpd is not running"; exit 1; fi
+    ;;
+  *) echo "usage: service lighttpd start|stop|restart|status"; exit 2 ;;
+esac

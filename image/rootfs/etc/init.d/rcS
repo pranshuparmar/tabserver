@@ -1,0 +1,17 @@
+#!/bin/sh
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+mount -t proc proc /proc
+mount -t sysfs sysfs /sys
+mount -t devtmpfs dev /dev 2>/dev/null
+mkdir -p /dev/pts /run
+mount -t devpts devpts /dev/pts
+hostname -F /etc/hostname
+
+for m in failover net_failover virtio_net; do insmod /lib/modules/net/$m.ko; done
+ip link set lo up
+ip addr add 192.168.86.100/24 dev eth0
+ip link set eth0 up
+ip route add default via 192.168.86.1
+
+/usr/local/sbin/guestbook-init
+service lighttpd start

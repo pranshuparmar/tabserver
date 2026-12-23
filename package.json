@@ -1,0 +1,22 @@
+{
+  "name": "tabserver",
+  "version": "0.1.0",
+  "private": true,
+  "description": "A website served by a Linux machine running inside your browser tab.",
+  "type": "module",
+  "scripts": {
+    "image": "bash image/build.sh",
+    "snapshot": "node image/snapshot.mjs",
+    "site": "node scripts/build.mjs",
+    "build": "npm run image && npm run snapshot && npm run site",
+    "serve": "node scripts/serve.mjs",
+    "test": "node test/e2e.mjs"
+  },
+  "dependencies": {
+    "@fontsource-variable/archivo": "5.3.1",
+    "@xterm/addon-fit": "0.11.0",
+    "@xterm/addon-serialize": "0.14.0",
+    "@xterm/xterm": "6.0.0",
+    "v86": "0.5.494"
+  }
+}

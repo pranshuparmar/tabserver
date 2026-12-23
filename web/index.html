@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
+<title>tabserver</title>
+<meta name="description" content="A website served by a Linux machine running inside your browser tab. No backend. Try to destroy it.">
+<meta name="theme-color" content="#160b05">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath fill='%23ff5a1f' d='M0 3h6l2 3h8v9H0z'/%3E%3C/svg%3E">
+<link rel="preload" href="assets/archivo.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="assets/xterm.css">
+<link rel="stylesheet" href="host.css">
+</head>
+<body data-view="boot">
+
+<div id="boot" role="status">
+  <p id="boot-title">Starting a Linux server in this tab</p>
+  <progress id="boot-bar" max="1" value="0" aria-label="Download progress"></progress>
+  <p id="boot-detail">&nbsp;</p>
+  <noscript>The server is made of JavaScript and WebAssembly, so this page needs JavaScript.</noscript>
+</div>
+
+<div id="stage">
+  <section id="site" aria-label="The website">
+    <div class="bar">
+      <span id="address"></span>
+      <button id="reload" type="button">Reload</button>
+      <a href="live/" target="_blank">Open in a new tab</a>
+    </div>
+    <iframe id="frame" title="The website served by the machine"></iframe>
+  </section>
+
+  <section id="machine" aria-label="The server" inert>
+    <div class="bar" id="attacks">
+      <button type="button" disabled data-run="echo '&lt;h1&gt;Hacked&lt;/h1&gt;' &gt; /var/www/html/index.html">Deface it</button>
+      <button type="button" disabled data-run="service lighttpd stop">Stop the web server</button>
+      <button type="button" disabled data-run="rm -rf /var/www/html">Delete the site</button>
+      <button type="button" disabled data-run="rm -rf /">Delete everything</button>
+    </div>
+    <div id="terminal"></div>
+    <table id="requests">
+      <caption>Requests answered by this machine</caption>
+      <tbody></tbody>
+    </table>
+  </section>
+
+  <section id="history" aria-label="Rewind" inert>
+    <label for="timeline">Rewind</label>
+    <input id="timeline" type="range" min="0" max="0" value="0" step="1" disabled>
+    <output id="moment" for="timeline">Run a command, then drag this back to undo it.</output>
+  </section>
+</div>
+
+<dialog id="taken">
+  <p>Another tab is the server now, so this one is paused.</p>
+  <button id="take-back" type="button">Make this tab the server</button>
+</dialog>
+
+<script type="module" src="app.js"></script>
+</body>
+</html>

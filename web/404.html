@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>No server here</title>
+<style>
+  body { margin: 0; padding: 12vh 1.5rem; background: #160b05; color: #ffe9df; font: 1.0625rem/1.5 system-ui, sans-serif; }
+  h1 { margin: 0 0 .5rem; font-size: 2rem; line-height: 1.1; }
+  p { max-width: 52ch; }
+  a { color: #ff5a1f; }
+</style>
+<h1>No server here yet</h1>
+<p>GitHub Pages sent you this. The pages under <b>live/</b> come from a Linux machine that has to be running in one of your own tabs.</p>
+<p><a id="start" href="/">Start the server</a></p>
+<script>
+  // The site may sit at / or at /<repo>/. Everything the machine serves is under live/.
+  const root = location.pathname.includes('/live/') ? location.pathname.split('/live/')[0] + '/' : null;
+  document.getElementById('start').href = root ?? (location.hostname.endsWith('.github.io') ? '/' + location.pathname.split('/')[1] + '/' : '/');
+  if (parent !== window) parent.postMessage('tabserver:bypassed', location.origin);
+</script>
+</html>

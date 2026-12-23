@@ -1,0 +1,4 @@
+::sysinit:/etc/init.d/rcS
+hvc0::respawn:/sbin/getty -n -l /usr/local/sbin/autologin 38400 hvc0 xterm-256color
+ttyS0::respawn:/usr/local/sbin/agent
+::ctrlaltdel:/sbin/reboot

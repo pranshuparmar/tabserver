@@ -1,0 +1,10 @@
+
+You are root on a Linux machine. It serves
+this website and exists only in this tab.
+
+  /var/www/html   the website
+  /etc/lighttpd   the web server's config
+  service lighttpd start|stop|status
+
+Break anything you like. Rewind undoes it.
+
