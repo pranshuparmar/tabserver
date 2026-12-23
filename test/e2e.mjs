@@ -88,6 +88,29 @@ const tests = {
     await mine(page).filter({ hasNotText: pid }).waitFor();
   },
 
+  async 'a busy machine does not starve the page'(page) {
+    await boot(page);
+    await run(page, 'while :; do rm -rf /proc /sys; done');
+    await page.waitForTimeout(8000);
+    assert.equal(await page.frameLocator('#frame').locator('.dead:visible').count(), 0);
+    await page.keyboard.press('Control+c');
+    await prompt(page);
+  },
+
+  async 'a rewound machine can be destroyed again'(page) {
+    await boot(page);
+    await page.click('text=Kill this page');
+    await page.frameLocator('#frame').locator('.dead:visible').waitFor();
+    await rewind(page, 0);
+    await page.frameLocator('#frame').locator('.dead:visible').waitFor({ state: 'detached' });
+    await mine(page).waitFor();
+    await prompt(page);
+    const began = Date.now();
+    await page.click('text=Delete everything');
+    await siteText(page, '404');
+    assert.ok(Date.now() - began < 9000, 'took as long as a timeout');
+  },
+
   async 'an untouched page keeps living'(page) {
     await boot(page);
     const pid = await mine(page).innerText();

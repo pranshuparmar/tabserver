@@ -12,6 +12,7 @@ const here = new URL('./', location.href);
 const live = new URL('live/', here);
 
 let emulator;
+let cpu; // v86 itself, compiled once
 let ready = false; // answering requests
 let aborter = new AbortController(); // aborted when the machine is swapped out
 
@@ -28,12 +29,7 @@ async function start() {
   const state = await download(`vm/state.zst?${manifest.hash}`, manifest.size);
 
   $('boot-detail').textContent = 'Waking it up';
-  emulator = new V86(machineOptions({
-    wasm_path: 'assets/v86.wasm',
-    initial_state: { buffer: state.buffer },
-  }));
-  await new Promise((resolve) => emulator.add_listener('emulator-ready', resolve));
-  onConsole(emulator, (bytes) => { lastEcho = performance.now(); terminal.write(bytes); settleLater(); });
+  await assemble(state.buffer);
   terminal.write(await (await get(`vm/console.txt?${manifest.hash}`)).text());
   await wake();
   claim();
@@ -61,6 +57,24 @@ async function download(url, size) {
   }
   if (got !== size) throw new Error('The download stopped early. Reload to try again.');
   return bytes;
+}
+
+/**
+ * Builds a machine around a saved state. Rewinding builds a new one too: v86 can
+ * restore a state into a used machine, but in tests that often left a program
+ * spinning forever. The likely reason is code still being compiled for the old one.
+ */
+async function assemble(state) {
+  cpu ??= WebAssembly.compileStreaming(get('assets/v86.wasm'));
+  const module = await cpu;
+  const old = emulator;
+  emulator = new V86(machineOptions({
+    wasm_fn: async (imports) => (await WebAssembly.instantiate(module, imports)).exports,
+    initial_state: { buffer: state },
+  }));
+  await new Promise((resolve) => emulator.add_listener('emulator-ready', resolve));
+  await old?.destroy();
+  onConsole(emulator, (bytes) => { lastEcho = performance.now(); terminal.write(bytes); settleLater(); });
 }
 
 /** Runs the machine and tells it what time it is, since it slept in a snapshot. */
@@ -342,8 +356,7 @@ async function travel(target) {
     aborter = new AbortController();
     consoleClear();
     await emulator.stop();
-    await emulator.restore_state(state);
-    emulator.network_adapter.tcp_conn = {};
+    await assemble(state);
     siteStale = running = false;
     clearTimeout(giveUp);
     terminal.reset();

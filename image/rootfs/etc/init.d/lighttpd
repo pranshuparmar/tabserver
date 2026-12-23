@@ -7,7 +7,8 @@ case "$1" in
     if pidof lighttpd >/dev/null; then echo "lighttpd is already running"; exit 0; fi
     mkdir -p /var/log/lighttpd && chown lighttpd:lighttpd /var/log/lighttpd
     /usr/sbin/lighttpd -tt -f $conf || exit 1
-    /usr/sbin/lighttpd -f $conf && echo "lighttpd started on port 80"
+    # nice: when started from the shell, do not inherit its low priority.
+    nice -n -5 /usr/sbin/lighttpd -f $conf && echo "lighttpd started on port 80"
     ;;
   stop)
     killall lighttpd 2>/dev/null && echo "lighttpd stopped" || echo "lighttpd is not running"

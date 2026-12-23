@@ -7,46 +7,92 @@ BEGIN {
   printf "Content-Type: text/html; charset=utf-8\r\n\r\n"
   if (ENVIRON["REQUEST_METHOD"] == "HEAD") exit
 
-  "echo $PPID; uname -r" | getline me
-  "echo $PPID; uname -r" | getline kernel
-  close("echo $PPID; uname -r")
+  start = "echo $PPID; uname -r; echo /proc/[0-9]*"
+  start | getline me
+  start | getline kernel
+  start | getline list
+  close(start)
+  n = split(list, ids, " ")
+  for (i = 1; i <= n; i++) {
+    pid = substr(ids[i], 7) + 0
+    known[pid]
+    if (pid > tried) tried = pid
+  }
   top()
 
-  site = "stat -c '%n %Y %s' . * 2>/dev/null; echo =; cat /proc/[0-9]*/stat 2>/dev/null"
-  look(site)
-  before = files
+  # Ticks once a second: the time, then the site's files, then a "=".
+  clock = "while read -r up idle < /proc/uptime; echo $up; stat -c '%n %Y %s' . * 2>/dev/null; echo =; do sleep 1 || exit; done"
+  before = files()
   for (tick = 0; tick < 300; tick++) {
-    draw()
-    if (!look("sleep 1 && " site)) break
+    # Ticks pile up while the machine is busy. Hurry through the old ones.
+    if (now() - ticked < .7 || now() - drawn > 2) {
+      look()
+      draw()
+      drawn = now()
+    }
     # Somebody changed the site: make way for whatever it is now.
-    if (files != before) break
+    if (files() != before) break
   }
+  if (helper) system("kill " helper) # or we would wait for its last second
   print "<meta http-equiv=\"refresh\" content=\"0\">"
 }
 
-# Runs a command that lists the site's files, then "=", then every process.
-function look(command,   line, seen) {
-  files = programs = threads = ""
-  count = seen = 0
-  while ((command | getline line) > 0) {
-    if (line == "=") seen = 1
-    else if (seen) process(line)
-    else files = files line "\n"
-  }
-  close(command)
-  return count
+function now(   up) {
+  getline up < "/proc/uptime"
+  close("/proc/uptime")
+  return up + 0
 }
 
-# One line of /proc/<pid>/stat
-function process(line,   pid, name, f, time, busy) {
-  pid = line + 0
+function files(   line, list) {
+  if ((clock | getline ticked) <= 0) return
+  while ((clock | getline line) > 0 && line != "=") list = list line "\n"
+  return list
+}
+
+# Reads every process. Starting "ls" or "cat" for this would cost far more than
+# the reading, so remember the ids we know and try the ones handed out since.
+function look(   pid, newest, f) {
+  programs = threads = ""
+  count = 0
+  getline f < "/proc/loadavg"
+  close("/proc/loadavg")
+  newest = f
+  sub(/.* /, "", newest)
+  if (newest + 0 < tried) tried = 0 # the ids wrapped around
+  while (tried < newest + 0) known[++tried]
+  for (pid = 1; pid <= tried; pid++) if (pid in known) process(pid)
+}
+
+function process(pid,   file, line, name, f, time, busy) {
+  file = "/proc/" pid "/stat"
+  if ((getline line < file) <= 0) {
+    close(file)
+    delete known[pid]
+    delete thread[pid]
+    delete last[pid]
+    return
+  }
+  close(file)
+
+  # Kernel threads are most of the list and never change, except for their time.
+  if (pid in thread) {
+    split(line, f, " ")
+    time = f[14] + f[15]
+    threads = threads "<b class='k" (time > last[pid] ? " on" : "") thread[pid]
+    last[pid] = time
+    count++
+    return
+  }
+
   name = line
   sub(/^[^(]*\(/, "", name)
   sub(/\)[^)]*$/, "", name)
   gsub(/[&<>"']/, "?", name)
   sub(/^.*\) /, "", line)
   split(line, f, " ")
-  if (f[2] == me) return # helpers that this page starts to look around
+  # Leave out the clock and what it starts.
+  if (f[2] == me) helper = pid
+  if (f[2] == me || f[2] == helper) return
   count++
 
   # Time spent on the CPU. If it grew, the process has just been running.
@@ -56,7 +102,10 @@ function process(line,   pid, name, f, time, busy) {
 
   if (pid == me) programs = programs "<b class=me>this page <u>" pid "</u></b>"
   else if (name == "index.cgi") programs = programs "<b class=me>this page in another tab <u>" pid "</u></b>"
-  else if (pid == 2 || f[2] == 2) threads = threads "<b class='k" busy "' title='" name " " pid "'></b>"
+  else if (pid == 2 || f[2] == 2) {
+    threads = threads "<b class='k' title='" name " " pid "'></b>"
+    if (name !~ / /) thread[pid] = "' title='" name " " pid "'></b>"
+  }
   else programs = programs "<b class='p" busy "'>" name " <u>" pid "</u></b>"
 }
 

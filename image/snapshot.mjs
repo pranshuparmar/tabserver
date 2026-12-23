@@ -19,7 +19,9 @@ const emulator = new V86(machineOptions({
   vga_bios: { buffer: await load('../build/vgabios.bin') },
   bzimage: { buffer: await load('../build/vmlinuz') },
   initrd: { buffer: await load('../build/initramfs.gz') },
-  cmdline: 'console=ttyS0 rdinit=/init mitigations=off random.trust_cpu=on nowatchdog panic=0'
+  // noautogroup: without it, nice would not hold the shell back from the web server.
+  // nokaslr: a fixed address lets System.map explain where a stuck kernel is.
+  cmdline: 'noautogroup nokaslr console=ttyS0 rdinit=/init mitigations=off random.trust_cpu=on nowatchdog panic=0'
     + (process.env.VERBOSE ? '' : ' quiet'),
 }));
 
