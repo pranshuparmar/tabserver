@@ -16,24 +16,23 @@ main {
   padding: clamp(1.25rem, 4cqi, 4rem);
   display: flex;
   flex-direction: column;
-  gap: 2.5rem;
+  gap: clamp(1.5rem, 3cqi, 2.5rem);
 }
 h1 {
   margin: 0;
-  max-width: 17ch;
-  font-size: clamp(2.25rem, 8.4cqi, 8rem);
+  max-width: 11ch;
+  font-size: clamp(2.75rem, 12cqi, 12rem);
   font-weight: 800;
   font-stretch: 112%;
-  line-height: .98;
-  letter-spacing: -.035em;
-  text-wrap: balance;
+  line-height: .92;
+  letter-spacing: -.04em;
 }
 
-.act { display: flex; flex-wrap: wrap; align-items: center; gap: 1rem 1.75rem; }
-.act p { margin: 0; max-width: 46ch; }
-[hidden] { display: none !important; }
+.act { display: flex; flex-wrap: wrap; align-items: center; gap: 1.25rem 2.5rem; }
+.act p { margin: 0; flex: 0 1 46ch; font-size: clamp(1.0625rem, 1.6cqi, 1.375rem); line-height: 1.4; }
 a { color: inherit; text-underline-offset: .15em; }
-button {
+[hidden] { display: none !important; }
+button, .dead a {
   font: inherit;
   font-weight: 700;
   color: var(--paper);
@@ -46,13 +45,39 @@ button {
 button:hover { background: #3a1c0c; }
 :focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
 
-dl {
-  margin: auto 0 0;
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr));
-  column-gap: 2rem;
-  font-size: .9375rem;
+/* The server keeps appending <section>...</section><i></i>. The <i> says that a
+   section arrived whole, so show the newest section that is followed by one.
+   (:nth-last-child does not work here: browsers wait for the parent to end.) */
+.live { margin-top: auto; }
+section { display: none; }
+section:has(+ i) { display: block; }
+section:has(~ i ~ i) { display: none; }
+
+h2 { margin: 0 0 .75rem; font-size: 1.0625rem; font-weight: 700; }
+.map { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+.map b { border: 2px solid var(--ink); }
+.map u { text-decoration: none; font-weight: 500; font-variant-numeric: tabular-nums; }
+.p, .me { padding: .45rem .7rem; font-weight: 700; }
+.me, .on { background: var(--ink); }
+.me, .p.on { color: var(--paper); }
+.k { width: 1.5rem; height: 1.5rem; }
+
+/* Every new section restarts this clock. If none comes, the page is dead. */
+.dead {
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+  visibility: hidden;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 2rem;
+  padding: clamp(1.25rem, 4cqi, 4rem);
+  background: var(--ink);
+  color: var(--paper);
+  animation: dead 1ms 4s forwards;
 }
-dl div { border-top: 2px solid var(--ink); padding: .5rem 0 .9rem; min-width: 0; }
-dt { font-weight: 700; }
-dd { margin: 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.dead p { margin: 0; max-width: 9ch; font-size: clamp(2.75rem, 12cqi, 12rem); font-weight: 800; font-stretch: 112%; line-height: .92; letter-spacing: -.04em; }
+.dead a { color: var(--ink); background: var(--paper); text-decoration: none; }
+@keyframes dead { to { visibility: visible; } }

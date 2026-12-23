@@ -46,7 +46,7 @@ echo "== overlay"
 cp -r "$here/rootfs/." "$root/"
 cp "$here/../node_modules/@fontsource-variable/archivo/files/archivo-latin-standard-normal.woff2" "$root/var/www/html/archivo.woff2"
 cp "$out/witr" "$root/usr/local/bin/witr"
-chmod 755 "$root"/etc/init.d/rcS "$root"/usr/local/bin/* "$root"/usr/local/sbin/* "$root"/var/www/html/cgi-bin/*
+chmod 755 "$root"/etc/init.d/rcS "$root"/usr/local/bin/* "$root"/usr/local/sbin/* "$root"/var/www/html/*.cgi
 rm -rf "$root"/var/cache/apk/* "$root"/usr/share/{man,doc} "$root"/lib/apk/db/installed
 ln -sf /sbin/init "$root/init"
 chroot "$root" /bin/sh -c 'mkdir -p /var/log/lighttpd /run && chown lighttpd:lighttpd /var/log/lighttpd'

@@ -9,10 +9,12 @@ const { chromium } = createRequire(import.meta.url)('playwright');
 const server = await serve(0);
 const site = `http://localhost:${server.address().port}/tabserver/`;
 const browser = await chromium.launch();
-const HEADLINE = 'This website is running on a Linux server. The server is in this tab.';
+const HEADLINE = /This page is process.\d+/;
 
 const shot = (page, name) => process.env.SHOTS && page.screenshot({ path: `${process.env.SHOTS}/${name}.png` });
 const siteText = (page, text) => page.frameLocator('#frame').locator('body', { hasText: text }).waitFor({ timeout: 15000 });
+// The block for this page in the newest picture that the server has drawn.
+const mine = (page) => page.frameLocator('#frame').locator('section:visible .me', { hasText: /^this page \d/ });
 const terminal = (page, text) => page.waitForFunction(
   (t) => document.querySelector('.xterm-rows')?.textContent.replaceAll('\u00a0', ' ').includes(t), text, { timeout: 10000 });
 const prompt = (page) => page.waitForSelector('#attacks button:not([disabled])', { timeout: 15000 });
@@ -21,7 +23,7 @@ async function boot(page, { reveal = true } = {}) {
   await page.goto(site);
   await page.waitForSelector('body[data-view=site]', { timeout: 30000 });
   await siteText(page, HEADLINE);
-  await page.frameLocator('#frame').locator('[data-k=kernel]', { hasText: /^Linux \d/ }).waitFor({ timeout: 15000 });
+  await mine(page).waitFor({ timeout: 15000 });
   if (!reveal) return;
   await page.frameLocator('#frame').locator('#reveal').click();
   await prompt(page);
@@ -71,6 +73,30 @@ const tests = {
     await siteText(page, HEADLINE);
   },
 
+  async 'killing the page kills it, and nothing revives it'(page) {
+    await boot(page);
+    const pid = (await mine(page).innerText()).match(/\d+/)[0];
+    await page.click('text=Kill this page');
+    const dead = page.frameLocator('#frame').locator('.dead:visible');
+    await dead.waitFor();
+    assert.match(await dead.innerText(), new RegExp(`Process.${pid} is dead`));
+    await page.waitForTimeout(2000);
+    assert.equal(await dead.count(), 1);
+    await shot(page, 'killed');
+    await dead.locator('a').click();
+    await page.frameLocator('#frame').locator('h1').filter({ hasNotText: pid }).waitFor();
+    await mine(page).filter({ hasNotText: pid }).waitFor();
+  },
+
+  async 'an untouched page keeps living'(page) {
+    await boot(page);
+    const pid = await mine(page).innerText();
+    await run(page, 'ls /');
+    await page.waitForTimeout(6000);
+    assert.equal(await mine(page).innerText(), pid);
+    assert.equal(await page.frameLocator('#frame').locator('.dead:visible').count(), 0);
+  },
+
   async 'typing ahead of a slow command still counts'(page) {
     await boot(page);
     await run(page, 'sleep 2');
@@ -82,22 +108,23 @@ const tests = {
     assert.equal(await page.getAttribute('#timeline', 'max'), '2');
   },
 
-  async 'stopping, starting and defacing show up in the site'(page) {
+  async 'stopping, starting, replacing and deleting show up in the site'(page) {
     await boot(page);
     await page.click('text=Stop the web server');
     await siteText(page, '502 Bad Gateway');
     await run(page, 'service lighttpd start');
     await siteText(page, HEADLINE);
-    await page.click('text=Deface it');
+    await run(page, 'echo "<h1>Hacked</h1>" > index.html');
     await siteText(page, 'Hacked');
     await page.click('text=Delete the site');
     await siteText(page, '404');
   },
 
-  async 'witr explains why the web server is running'(page) {
+  async 'witr explains why the page is running'(page) {
     await boot(page);
     await page.click('text=Why is this running?');
-    await terminal(page, 'lighttpd');
+    await terminal(page, 'Why It Exists');
+    await terminal(page, 'lighttpd (pid');
     await page.waitForFunction(() => document.querySelector('#timeline').max === '1');
     await prompt(page);
     await shot(page, 'witr');
@@ -111,6 +138,8 @@ const tests = {
 
   async 'editing the page in nano updates the site'(page) {
     await boot(page);
+    await run(page, 'echo original > index.html');
+    await siteText(page, 'original');
     await run(page, 'nano index.html');
     await terminal(page, 'GNU nano');
     await page.keyboard.type('EDITED BY HAND ');
@@ -121,7 +150,7 @@ const tests = {
     await terminal(page, 'Wrote');
     await page.keyboard.press('Control+x');
     await siteText(page, 'EDITED BY HAND');
-    assert.equal(await page.getAttribute('#timeline', 'max'), '1');
+    assert.equal(await page.getAttribute('#timeline', 'max'), '2');
   },
 
   async 'fast typing and pasting lose nothing'(page) {
@@ -165,12 +194,12 @@ const tests = {
 
   async 'POST bodies reach a script inside the machine'(page) {
     await boot(page);
-    await run(page, "printf '#!/bin/sh\\necho; cat' > cgi-bin/echo; chmod +x cgi-bin/echo");
+    await run(page, "printf '#!/bin/sh\\necho; cat' > echo.cgi; chmod +x echo.cgi");
     await page.waitForFunction(() => document.querySelector('#timeline').max === '1');
     await prompt(page);
     const body = 'a=50% & \u00e9\n' + 'x'.repeat(5000);
     const reply = await page.evaluate(async (text) => {
-      const response = await fetch('live/cgi-bin/echo', { method: 'POST', body: text });
+      const response = await fetch('live/echo.cgi', { method: 'POST', body: text });
       return [response.status, await response.text()];
     }, body);
     assert.deepEqual(reply, [200, body]);
@@ -179,13 +208,21 @@ const tests = {
   async 'a second tab is served by the first, until it closes'(page, context) {
     await boot(page, { reveal: false });
     const other = await context.newPage();
-    const response = await other.goto(site + 'live/');
+    const response = await other.goto(site + 'live/', { waitUntil: 'commit' });
     assert.equal(response.status(), 200);
     assert.match(response.headers().server, /in your browser tab/);
-    await other.waitForSelector('#elsewhere:visible');
+    await other.waitForSelector('.me:visible');
+    // Each open page is a process, and the pages can see each other.
+    const visitor = page.frameLocator('#frame').locator('section:visible .me', { hasText: 'another tab' });
+    await visitor.waitFor();
     assert.equal((await other.goto(site + 'live/nope')).status(), 404);
+    await visitor.waitFor({ state: 'detached' });
+    await other.goto(site + 'live/', { waitUntil: 'commit' });
+    await other.waitForSelector('.me:visible');
     await page.close();
-    assert.equal((await other.goto(site + 'live/')).status(), 503);
+    await other.waitForSelector('.dead:visible');
+    await other.click('.dead:visible a');
+    await other.waitForSelector('text=503 Service Unavailable');
   },
 
   async 'opening the site twice hands the job over'(page, context) {

@@ -73,9 +73,11 @@ async function wake() {
 function openSite() {
   $('address').textContent = live.host + live.pathname;
   $('frame').src = live.href;
-  $('frame').addEventListener('load', () => { if (document.body.dataset.view === 'boot') show('site'); }, { once: true });
+  // The front page says hello, since a page that never ends never loads.
+  $('frame').addEventListener('load', siteArrived, { once: true });
 }
 
+const siteArrived = () => { if (document.body.dataset.view === 'boot') show('site'); };
 const show = (view) => { document.body.dataset.view = view; };
 
 /* ---- Requests from the service worker ---- */
@@ -85,22 +87,30 @@ navigator.serviceWorker?.addEventListener('message', ({ data, ports: [port] }) =
   if (data.type === 'tabserver:request') answer(data, port);
 });
 
+let framePage = null; // the request behind the page on screen, while it is open
+
 async function answer(request, port) {
   const began = performance.now();
   const row = logRequest(request);
   const cancel = new AbortController();
   port.onmessage = () => cancel.abort();
+  const swapped = aborter.signal;
   let status;
+  if (request.framed) framePage = request;
   try {
     await httpRequest(emulator.network_adapter, request, {
-      head: (head) => { status = head.status; port.postMessage({ head }); },
+      head: (head) => { status = head.status; row(status); port.postMessage({ head }); },
       data: (chunk) => port.postMessage({ chunk }, [chunk.buffer]),
-    }, { signal: AbortSignal.any([aborter.signal, cancel.signal]) });
+    }, { signal: AbortSignal.any([swapped, cancel.signal]) });
     port.postMessage({ end: true });
   } catch (error) {
+    const arrived = status !== undefined;
     status ??= error.status ?? 502;
     port.postMessage({ error: { status: error.status ?? 502, message: error.message } });
+    // The page beside us was cut off half way: show what the server says now.
+    if (framePage === request && arrived && !swapped.aborted && !cancel.signal.aborted) setTimeout(reloadSite, 300);
   }
+  if (framePage === request) framePage = null;
   row(status, performance.now() - began);
 }
 
@@ -116,7 +126,7 @@ function logRequest({ method, path }) {
   while (body.rows.length > 8) body.lastChild.remove();
   return (status, ms) => {
     cells[2].textContent = status;
-    cells[3].textContent = `${Math.round(ms)} ms`;
+    cells[3].textContent = ms === undefined ? 'open' : ms < 10000 ? `${Math.round(ms)} ms` : `${Math.round(ms / 1000)} s`;
     row.classList.toggle('bad', status >= 400);
   };
 }
@@ -186,10 +196,12 @@ async function enter(command) {
   await remember(command);
   clearTimeout(settle); // set off by typing the command, not by its result
   consoleWrite(emulator, '\r');
-  siteStale = true;
+  // An open page is a process that reloads itself when the site changes, and
+  // that should stay dead if this command killed it.
+  siteStale = !framePage;
   clearTimeout(giveUp);
   // A slow command gets a look at its effect so far, and another when it ends.
-  giveUp = setTimeout(() => { if (!inFullScreenApp()) reloadSite(); }, 4000);
+  giveUp = setTimeout(() => { if (siteStale && !inFullScreenApp()) reloadSite(); }, 4000);
 }
 
 // Reload the site once the command is over, which is when the prompt is back.
@@ -242,7 +254,10 @@ $('reload').addEventListener('click', reloadSite);
 window.addEventListener('message', ({ source, origin, data }) => {
   if (source !== $('frame').contentWindow || origin !== location.origin) return;
   if (data === 'tabserver:reveal') reveal();
-  if (data === 'tabserver:hello' && document.body.dataset.view === 'split') tellRevealed();
+  if (data === 'tabserver:hello') {
+    if (document.body.dataset.view === 'split') tellRevealed();
+    siteArrived();
+  }
   if (data === 'tabserver:bypassed' && !sessionStorage.bypassed) {
     // A forced reload skips the service worker. A plain one brings it back.
     sessionStorage.bypassed = '1';

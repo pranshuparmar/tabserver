@@ -17,14 +17,16 @@ GET /tabserver/live/
 
 The machine is booted once, at build time, and saved while running. Visitors resume that snapshot, so there is no boot to wait for.
 
+The front page is a small awk program that never finishes (`image/rootfs/var/www/html/index.cgi`). It stays running and writes a new picture of the machine into the same response every second, with no JavaScript. Kill it and the page dies.
+
 **Rewind** saves the whole machine before each command. Consecutive snapshots share almost all of their memory, so each distinct 4 KB page is stored only once (`web/history-worker.js`).
 
 ## Ask it why
 
-[witr](https://github.com/pranshuparmar/witr) is installed in the machine. It explains why a process is running, and here it is explaining the server that is serving you:
+[witr](https://github.com/pranshuparmar/witr) is installed in the machine. It explains why a process is running, and here it is explaining the page you are looking at:
 
 ```
-witr --port 80
+witr index.cgi
 ```
 
 ## Build it
@@ -44,7 +46,7 @@ npm run serve        # http://localhost:8080/tabserver/
 
 | Path | What it is |
 |---|---|
-| `image/rootfs/` | Files added to the machine: the website, CGI scripts, lighttpd config, init |
+| `image/rootfs/` | Files added to the machine: the website, lighttpd config, init |
 | `image/witr.sh` | Compiles witr for the machine |
 | `image/build.sh` | Alpine root filesystem and kernel |
 | `image/snapshot.mjs` | Boots the image, checks that it answers, saves it |

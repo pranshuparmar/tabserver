@@ -38,7 +38,12 @@ export function httpRequest(net, request, on, { signal, connectTimeout = 3000, t
       settled = true;
       clearTimeout(timer);
       signal?.removeEventListener('abort', abort);
-      try { conn.close(); } catch { /* the network card is already off */ }
+      try {
+        // Hanging up early must be rude. After a polite FIN the server would go on
+        // writing, but a closed connection answers its next packet with a reset.
+        if (fn === reject) conn.state = 'closed';
+        else conn.close();
+      } catch { /* the network card is already off */ }
       fn(value);
     };
     const fail = (status, message) => settle(reject, new GatewayError(status, message));

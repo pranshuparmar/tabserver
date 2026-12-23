@@ -32,8 +32,8 @@
 
   <section id="machine" aria-label="The server" inert>
     <div class="bar" id="attacks">
-      <button type="button" disabled data-run="witr --port 80">Why is this running?</button>
-      <button type="button" disabled data-run="echo '&lt;h1&gt;Hacked&lt;/h1&gt;' &gt; /var/www/html/index.html">Deface it</button>
+      <button type="button" disabled data-run="witr index.cgi">Why is this running?</button>
+      <button type="button" disabled data-run="killall index.cgi">Kill this page</button>
       <button type="button" disabled data-run="service lighttpd stop">Stop the web server</button>
       <button type="button" disabled data-run="rm -rf /var/www/html">Delete the site</button>
       <button type="button" disabled data-run="rm -rf /">Delete everything</button>

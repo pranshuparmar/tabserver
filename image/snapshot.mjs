@@ -31,14 +31,18 @@ emulator.add_listener('emulator-ready', () => emulator.run());
 await waitForSerial(emulator, 'tabserver: ready', 300000);
 log('booted');
 
-async function get(url) {
+async function get(url, enough) {
   const chunks = [];
   let head;
+  const hangUp = new AbortController();
   const t = performance.now();
   await httpRequest(emulator.network_adapter, { method: 'GET', path: url, headers: [['host', 'tabserver']] }, {
     head: (h) => { head = h; },
-    data: (d) => chunks.push(Buffer.from(d)),
-  });
+    data: (d) => {
+      chunks.push(Buffer.from(d));
+      if (enough && Buffer.concat(chunks).includes(enough)) hangUp.abort();
+    },
+  }, { signal: hangUp.signal }).catch((error) => { if (!hangUp.signal.aborted) throw error; });
   const body = Buffer.concat(chunks);
   log(`GET ${url} -> ${head.status}, ${body.length} bytes, ${Math.round(performance.now() - t)} ms`);
   if (head.status !== 200) throw new Error(`${url} answered ${head.status}: ${body}`);
@@ -48,10 +52,11 @@ async function get(url) {
 await sleep(1500);
 // Asked twice so that the snapshot starts with everything warm.
 for (let i = 0; i < 2; i++) {
-  for (const url of ['/', '/style.css', '/archivo.woff2', '/cgi-bin/status.cgi']) await get(url);
+  await get('/', '<i></i>'); // the front page never ends by itself
+  for (const url of ['/style.css', '/archivo.woff2']) await get(url);
 }
-console.log((await get('/cgi-bin/status.cgi')).toString().trim());
 
+await sleep(3000); // for the front page's processes to notice that we left
 const trimmed = waitForSerial(emulator, 'tabserver: trimmed');
 emulator.serial0_send('trim\n');
 log((await trimmed).trim().split('\n').pop());

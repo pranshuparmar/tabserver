@@ -27,6 +27,7 @@ async function serve(request, url) {
   const message = {
     type: 'tabserver:request',
     method: request.method,
+    framed: request.destination === 'iframe',
     // The machine knows nothing about /tabserver/live/. It serves from /.
     path: '/' + url.pathname.slice(live.length) + url.search,
     headers,
