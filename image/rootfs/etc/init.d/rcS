@@ -13,5 +13,4 @@ ip addr add 192.168.86.100/24 dev eth0
 ip link set eth0 up
 ip route add default via 192.168.86.1
 
-/usr/local/sbin/guestbook-init
 service lighttpd start

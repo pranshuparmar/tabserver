@@ -5,6 +5,7 @@ this website and exists only in this tab.
   /var/www/html   the website
   /etc/lighttpd   the web server's config
   service lighttpd start|stop|status
+  witr --port 80  why is this running?
 
 Break anything you like. Rewind undoes it.
 

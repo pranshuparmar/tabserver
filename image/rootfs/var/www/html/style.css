@@ -28,12 +28,11 @@ h1 {
   letter-spacing: -.035em;
   text-wrap: balance;
 }
-h1.small { font-size: clamp(2rem, 6cqi, 4.5rem); }
 
 .act { display: flex; flex-wrap: wrap; align-items: center; gap: 1rem 1.75rem; }
 .act p { margin: 0; max-width: 46ch; }
 [hidden] { display: none !important; }
-a { color: inherit; text-underline-offset: .2em; text-decoration-thickness: 2px; }
+a { color: inherit; text-underline-offset: .15em; }
 button {
   font: inherit;
   font-weight: 700;
@@ -57,21 +56,3 @@ dl {
 dl div { border-top: 2px solid var(--ink); padding: .5rem 0 .9rem; min-width: 0; }
 dt { font-weight: 700; }
 dd { margin: 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
-
-form { display: grid; gap: 1rem; max-width: 34rem; }
-label { display: grid; gap: .3rem; font-weight: 700; }
-input, textarea {
-  font: inherit;
-  font-weight: 500;
-  color: var(--ink);
-  background: #ffe9df;
-  border: 2px solid var(--ink);
-  border-radius: 3px;
-  padding: .6rem .7rem;
-  width: 100%;
-}
-form button { justify-self: start; }
-.entries { list-style: none; margin: 0; padding: 0; max-width: 44rem; }
-.entries li { border-top: 2px solid var(--ink); padding: .8rem 0 1.1rem; overflow-wrap: anywhere; }
-.entries b { display: block; }
-.note { margin: 0; max-width: 52ch; }

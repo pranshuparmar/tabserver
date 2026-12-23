@@ -23,7 +23,12 @@ jobs:
         with:
           node-version: 22
           cache: npm
+      - uses: actions/setup-go@v7
+        with:
+          go-version: stable
+          cache: false
       - run: npm ci
+      - run: bash image/witr.sh
       # chroot needs root
       - run: sudo bash image/build.sh
       - run: sudo chown -R "$USER" build

@@ -5,7 +5,7 @@
   "description": "A website served by a Linux machine running inside your browser tab.",
   "type": "module",
   "scripts": {
-    "image": "bash image/build.sh",
+    "image": "bash image/witr.sh && bash image/build.sh",
     "snapshot": "node image/snapshot.mjs",
     "site": "node scripts/build.mjs",
     "build": "npm run image && npm run snapshot && npm run site",

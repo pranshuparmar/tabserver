@@ -48,7 +48,7 @@ async function get(url) {
 await sleep(1500);
 // Asked twice so that the snapshot starts with everything warm.
 for (let i = 0; i < 2; i++) {
-  for (const url of ['/', '/style.css', '/archivo.woff2', '/cgi-bin/status.cgi', '/cgi-bin/guestbook.cgi']) await get(url);
+  for (const url of ['/', '/style.css', '/archivo.woff2', '/cgi-bin/status.cgi']) await get(url);
 }
 console.log((await get('/cgi-bin/status.cgi')).toString().trim());
 

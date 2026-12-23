@@ -59,16 +59,27 @@ const tests = {
 
   async 'rewinding is reversible'(page) {
     await boot(page);
-    await run(page, 'echo one > index.html');
-    await siteText(page, 'one');
-    await run(page, 'echo two > index.html');
-    await siteText(page, 'two');
+    await run(page, 'echo version-1 > index.html');
+    await siteText(page, 'version-1');
+    await run(page, 'echo version-2 > index.html');
+    await siteText(page, 'version-2');
     await rewind(page, 1);
-    await siteText(page, 'one');
+    await siteText(page, 'version-1');
     await rewind(page, 2);
-    await siteText(page, 'two');
+    await siteText(page, 'version-2');
     await rewind(page, 0);
     await siteText(page, HEADLINE);
+  },
+
+  async 'typing ahead of a slow command still counts'(page) {
+    await boot(page);
+    await run(page, 'sleep 2');
+    await page.keyboard.type('echo ahead > index.html');
+    await page.waitForTimeout(3000);
+    await page.keyboard.press('Enter');
+    await siteText(page, 'ahead');
+    assert.equal(await page.textContent('#moment'), 'Now');
+    assert.equal(await page.getAttribute('#timeline', 'max'), '2');
   },
 
   async 'stopping, starting and defacing show up in the site'(page) {
@@ -81,6 +92,21 @@ const tests = {
     await siteText(page, 'Hacked');
     await page.click('text=Delete the site');
     await siteText(page, '404');
+  },
+
+  async 'witr explains why the web server is running'(page) {
+    await boot(page);
+    await page.click('text=Why is this running?');
+    await terminal(page, 'lighttpd');
+    await page.waitForFunction(() => document.querySelector('#timeline').max === '1');
+    await prompt(page);
+    await shot(page, 'witr');
+  },
+
+  async 'a slow command updates the site when it ends'(page) {
+    await boot(page);
+    await run(page, 'sleep 6; echo late > index.html');
+    await siteText(page, 'late');
   },
 
   async 'editing the page in nano updates the site'(page) {
@@ -137,19 +163,17 @@ const tests = {
     await terminal(page, new Date().toISOString().slice(0, 10));
   },
 
-  async 'the guestbook stores awkward text safely'(page) {
-    await boot(page, { reveal: false });
-    await shot(page, 'site');
-    const frame = page.frameLocator('#frame');
-    await frame.locator('text=Sign the guestbook').click();
-    await frame.locator('[name=name]').fill("Robert'); drop table entries;--");
-    await frame.locator('[name=message]').fill('<b>50% & é 100+1</b>');
-    await frame.locator('button').click();
-    const entry = frame.locator('.entries li').first();
-    await entry.waitFor({ timeout: 15000 });
-    assert.equal(await entry.locator('b').textContent(), "Robert'); drop table entries;--");
-    assert.equal(await entry.textContent(), "Robert'); drop table entries;--<b>50% & é 100+1</b>");
-    await shot(page, 'guestbook');
+  async 'POST bodies reach a script inside the machine'(page) {
+    await boot(page);
+    await run(page, "printf '#!/bin/sh\\necho; cat' > cgi-bin/echo; chmod +x cgi-bin/echo");
+    await page.waitForFunction(() => document.querySelector('#timeline').max === '1');
+    await prompt(page);
+    const body = 'a=50% & \u00e9\n' + 'x'.repeat(5000);
+    const reply = await page.evaluate(async (text) => {
+      const response = await fetch('live/cgi-bin/echo', { method: 'POST', body: text });
+      return [response.status, await response.text()];
+    }, body);
+    assert.deepEqual(reply, [200, body]);
   },
 
   async 'a second tab is served by the first, until it closes'(page, context) {
@@ -200,6 +224,7 @@ async function worker() {
     const [name, test] = next;
     const context = await browser.newContext({ viewport: { width: 1360, height: 820 } });
     const page = await context.newPage();
+    page.setDefaultTimeout(15000);
     const errors = [];
     page.on('pageerror', (error) => errors.push(error.message));
     const began = Date.now();

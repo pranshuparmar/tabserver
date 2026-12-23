@@ -1,5 +1,0 @@
-#!/bin/sh
-db=/var/lib/guestbook/guestbook.db
-[ -f $db ] && exit 0
-sqlite3 $db "create table entries (id integer primary key, name text not null, message text not null, at text not null default current_timestamp);"
-chown lighttpd:lighttpd $db

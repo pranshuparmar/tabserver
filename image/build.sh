@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
 # Builds the guest: an Alpine x86 root filesystem packed as an initramfs, plus its kernel.
-# Needs root (chroot) and an x86-64 Linux host. Output goes to build/.
+# Needs root (chroot), an x86-64 Linux host, and build/witr from witr.sh.
+# Output goes to build/.
 set -euo pipefail
 
 BRANCH=v3.25
 MIRROR=https://dl-cdn.alpinelinux.org/alpine/$BRANCH
 SEABIOS=https://deb.debian.org/debian/pool/main/s/seabios/seabios_1.17.0-1_all.deb
 SEABIOS_SHA256=3b957cbc305adaeafec78db2575bd122107647c653ba8eaa4f4348f9153295d0
-PACKAGES="alpine-baselayout alpine-release busybox busybox-extras lighttpd sqlite nano ncurses-terminfo-base"
+PACKAGES="alpine-baselayout alpine-release busybox lighttpd nano ncurses-terminfo-base"
 
 here=$(cd "$(dirname "$0")" && pwd)
 out=$here/../build
@@ -44,14 +45,17 @@ done
 echo "== overlay"
 cp -r "$here/rootfs/." "$root/"
 cp "$here/../node_modules/@fontsource-variable/archivo/files/archivo-latin-standard-normal.woff2" "$root/var/www/html/archivo.woff2"
+cp "$out/witr" "$root/usr/local/bin/witr"
 chmod 755 "$root"/etc/init.d/rcS "$root"/usr/local/bin/* "$root"/usr/local/sbin/* "$root"/var/www/html/cgi-bin/*
 rm -rf "$root"/var/cache/apk/* "$root"/usr/share/{man,doc} "$root"/lib/apk/db/installed
 ln -sf /sbin/init "$root/init"
-chroot "$root" /bin/sh -c 'mkdir -p /var/lib/guestbook /var/log/lighttpd /run && chown lighttpd:lighttpd /var/lib/guestbook /var/log/lighttpd'
+chroot "$root" /bin/sh -c 'mkdir -p /var/log/lighttpd /run && chown lighttpd:lighttpd /var/log/lighttpd'
 chown -R 0:0 "$root/var/www" "$root/etc" "$root/usr/local"
 
 echo "== initramfs"
-( cd "$root" && find . | sed 's|^\./||' > "$work/list" && cp "$work/list" "$root/.list" )
+# Sorted, because this order decides what "rm -rf /" reaches first: the guest lists
+# the newest entries first, so /var goes early and the site dies at once.
+( cd "$root" && find . | sed 's|^\./||' | LC_ALL=C sort > "$work/list" && cp "$work/list" "$root/.list" )
 chroot "$root" /bin/sh -c 'grep -vx -e .list -e . /.list | cpio -o -H newc' > "$work/initramfs"
 gzip -9 -c "$work/initramfs" > "$out/initramfs.gz"
 

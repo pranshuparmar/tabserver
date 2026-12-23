@@ -6,7 +6,8 @@ import { machineOptions, consoleWrite, consoleBusy, consoleClear, consoleResize,
 import { httpRequest } from './http.js';
 
 const $ = (id) => document.getElementById(id);
-const PROMPT = /^\S+:\S*[#$] ?/;
+// Not anchored: letters typed before the prompt came back end up in front of it.
+const PROMPT = /^.*?tabserver:\S*[#$] ?/;
 const here = new URL('./', location.href);
 const live = new URL('live/', here);
 
@@ -160,12 +161,17 @@ async function echoed() {
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 terminal.onResize(({ cols, rows }) => emulator && consoleResize(emulator, cols, rows));
 
-/** The logical line the cursor is on, joining rows that the terminal wrapped. */
+/**
+ * The logical line the cursor is on. The shell wraps long commands itself, so a
+ * row that is full to its last column counts as continuing on the next one.
+ */
 function currentLine() {
   const buffer = terminal.buffer.active;
   let y = buffer.baseY + buffer.cursorY;
   let text = buffer.getLine(y)?.translateToString(true) ?? '';
-  while (buffer.getLine(y)?.isWrapped) text = buffer.getLine(--y).translateToString(false) + text;
+  const continues = (row) => row > 0 && (buffer.getLine(row).isWrapped
+    || buffer.getLine(row - 1).getCell(terminal.cols - 1)?.getChars());
+  while (!PROMPT.test(text) && continues(y)) text = buffer.getLine(--y).translateToString(false) + text;
   return text;
 }
 
@@ -182,7 +188,8 @@ async function enter(command) {
   consoleWrite(emulator, '\r');
   siteStale = true;
   clearTimeout(giveUp);
-  giveUp = setTimeout(refreshSite, 4000);
+  // A slow command gets a look at its effect so far, and another when it ends.
+  giveUp = setTimeout(() => { if (!inFullScreenApp()) reloadSite(); }, 4000);
 }
 
 // Reload the site once the command is over, which is when the prompt is back.
