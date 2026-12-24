@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Builds the two machines: Alpine x86 root filesystems packed as initramfs, plus the
 # kernel that they share. Needs root (chroot), an x86-64 Debian or Ubuntu host, and
-# what witr.sh made. Output goes to build/ and build/<machine>/.
+# what witr.sh downloads. Output goes to build/ and build/<machine>/.
 set -euo pipefail
 
 BRANCH=v3.25
@@ -67,7 +67,8 @@ ln -sf /sbin/init "$root/init"
 
 pack() { # machine, its root filesystem
   local name=$1 root=$2
-  cp "$out/$name/witr" "$root/usr/local/bin/witr"
+  mkdir -p "$out/$name"
+  cp "$out/witr-linux-386" "$root/usr/local/bin/witr"
   find "$root"/etc/init.d "$root"/usr/local "$root"/var/www/html -type f \( -path '*bin/*' -o -name rcS -o -name '*.cgi' \) -exec chmod 755 {} +
   chroot "$root" /bin/sh -c 'mkdir -p /var/log/lighttpd /run && chown lighttpd:lighttpd /var/log/lighttpd'
   chown -R 0:0 "$root/var/www" "$root/etc" "$root/usr/local" "$root/root" "$root/srv"

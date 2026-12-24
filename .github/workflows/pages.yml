@@ -23,10 +23,6 @@ jobs:
         with:
           node-version: 22
           cache: npm
-      - uses: actions/setup-go@v7
-        with:
-          go-version: stable
-          cache: false
       - run: npm ci
       - run: node test/parser.mjs
       - run: bash image/witr.sh

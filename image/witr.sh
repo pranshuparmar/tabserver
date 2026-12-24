@@ -1,43 +1,28 @@
 #!/usr/bin/env bash
-# Builds witr (https://github.com/pranshuparmar/witr) for the machines. Releases
-# up to v0.4.0 have no 32-bit x86 binary, so it is compiled here from source.
-# Once v0.5.0 is out, both machines can use its witr-linux-386 instead.
+# Downloads witr (https://github.com/pranshuparmar/witr) for the machines, and the
+# license texts that have to come with it, and checks them against the release's
+# checksums. To try a build of your own, put the same three files in a folder:
+#   WITR_RELEASE=file:///path/to/folder bash image/witr.sh
 set -euo pipefail
+
+VERSION=v0.5.0
+WITR_RELEASE=${WITR_RELEASE:-https://github.com/pranshuparmar/witr/releases/download/$VERSION}
 
 out=$(cd "$(dirname "$0")/.." && pwd)/build
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
+cd "$work"
 
-build() { # machine, version to show, commit, main package, kind of floating point
-  local src=$work/$1 pkg=github.com/pranshuparmar/witr/internal/version date
-  mkdir -p "$out/$1" "$out/notices" "$src"
-  cd "$src"
-  git init -q
-  git fetch -q --depth 1 https://github.com/pranshuparmar/witr "$3"
-  git -c advice.detachedHead=false checkout -q "$3"
-  date=$(TZ=UTC git log -1 --date=format-local:%Y-%m-%dT%H:%M:%SZ --format=%cd)
-  CGO_ENABLED=0 GOOS=linux GOARCH=386 GO386=$5 go build -mod=vendor -trimpath \
-    -ldflags "-s -w -X $pkg.Version=$2 -X $pkg.Commit=${3:0:7} -X $pkg.BuildDate=$date" \
-    -o "$out/$1/witr" "$4"
+for file in SHA256SUMS witr-linux-386 witr-licenses.txt; do
+  curl -fsSL --retry 3 "$WITR_RELEASE/$file" -o "$file" || { echo "Could not download $file of witr $VERSION" >&2; exit 1; }
+done
+for file in witr-linux-386 witr-licenses.txt; do
+  awk -v file="$file" '{ name = $2; sub(/^\*/, "", name) } name == file' SHA256SUMS > sum
+  [ -s sum ] || { echo "SHA256SUMS does not list $file" >&2; exit 1; }
+  sha256sum -c sum
+done
 
-  # The licenses of witr and of the libraries compiled into it, for the notices.
-  if [ -x packaging/licenses.sh ]; then
-    packaging/licenses.sh > "$out/notices/witr-$2.txt"
-  else
-    {
-      cat LICENSE
-      find vendor -type f \( -iname 'license*' -o -iname 'copying*' -o -iname 'notice*' \) | LC_ALL=C sort | while read -r file; do
-        printf '\n\n---- %s ----\n\n' "${file#vendor/}"
-        cat "$file"
-      done
-      printf '\n\n---- Go ----\n\n'
-      cat "$(go env GOROOT)/LICENSE"
-    } > "$out/notices/witr-$2.txt"
-  fi
-  ls -la "$out/$1/witr"
-}
-
+mkdir -p "$out/notices"
 rm -f "$out"/notices/witr*.txt
-build tabserver v0.4.0 f10d298522d5f3cf354073bfca81e50f9b528a8a . sse2
-# witr's staging branch, for as long as v0.5.0 is not released.
-build witr v0.5.0-staging b5ecb5e91ccd91a43ffcee2bde7700462fb24387 ./cmd/witr softfloat
+install -m 755 witr-linux-386 "$out/witr-linux-386"
+install -m 644 witr-licenses.txt "$out/notices/witr-$VERSION.txt"

@@ -38,7 +38,7 @@ witr index.cgi
 
 ## Build it
 
-Needs Node 22.15 or newer, Go, and an x86-64 Debian or Ubuntu host with root (the image build uses `chroot`).
+Needs Node 22.15 or newer and an x86-64 Debian or Ubuntu host with root (the image build uses `chroot`).
 
 ```
 npm ci
@@ -55,7 +55,7 @@ npm run serve        # http://localhost:8080/tabserver/
 |---|---|
 | `image/rootfs/` | Files added to the machine: the website, lighttpd config, init |
 | `image/rootfs-witr/` | What the witr machine has on top of that, instead of the website |
-| `image/witr.sh` | Compiles witr for the machines |
+| `image/witr.sh` | Downloads witr's release for the machines |
 | `image/build.sh` | Alpine root filesystems and kernel |
 | `image/snapshot.mjs` | Boots each machine, checks that it works, saves it |
 | `web/computer.js` | A machine with a terminal and Rewind, used by both pages |
