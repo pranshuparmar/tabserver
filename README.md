@@ -64,7 +64,7 @@ npm run serve        # http://localhost:8080/tabserver/
 
 ## Publish it
 
-In the repository's settings, under Pages, set the source to **GitHub Actions**. Every push to `main` then builds the machine, tests the site in a browser and deploys it. The image is never committed.
+In the repository's settings, under Pages, set the source to **GitHub Actions**. Every push to `main` then builds the machines, tests the site in a browser and deploys it. Pull requests are built and tested the same way, but not deployed. The image is never committed.
 
 ## Limits
 

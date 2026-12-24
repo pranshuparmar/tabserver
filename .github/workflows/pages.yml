@@ -1,17 +1,18 @@
-name: Build the machine and publish it
+# Builds and tests every pull request, and publishes what is on main.
+name: Build, test and publish
 
 on:
   push:
     branches: [main]
+  pull_request:
   workflow_dispatch:
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
+# Per branch or pull request, so that a pull request cannot cancel a deployment.
 concurrency:
-  group: pages
+  group: pages-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -48,12 +49,17 @@ jobs:
           path: ${{ runner.temp }}/shots
           if-no-files-found: ignore
       - uses: actions/upload-pages-artifact@v5
+        if: github.ref == 'refs/heads/main'
         with:
           path: dist
 
   deploy:
     needs: build
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
