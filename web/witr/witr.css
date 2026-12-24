@@ -106,10 +106,10 @@ footer nav span { font-weight: 700; margin-right: -.35rem; }
   #questions { border-left: 0; border-top: 1px solid var(--line); padding: 0 .9rem; }
   [data-run] { padding: .6rem; }
   footer { flex-wrap: wrap; gap: .4rem .9rem; }
-  footer nav { gap: .9rem; }
+  footer nav { gap: .7rem; font-size: .8125rem; }
   footer nav span { display: none; }
   #timeline { flex-basis: 70%; }
-  #moment { flex: 1 1 8rem; white-space: normal; max-height: 2.6em; line-height: 1.3; font-size: .8125rem; }
+  #moment { flex: 1 1 5rem; white-space: normal; max-height: 2.6em; line-height: 1.3; font-size: .8125rem; }
   /* Until the machine runs, the questions can wait. */
   [data-view="intro"] main { grid-template-rows: minmax(0, 1fr) 0; }
   [data-view="intro"] #questions { visibility: hidden; border: 0; }

@@ -482,6 +482,16 @@ const tests = {
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), 0);
   },
 
+  async 'the front page and the bottom bar link to the source'(page, context) {
+    await context.route('https://github.com/**', (route) => route.fulfill({ body: 'GitHub' }));
+    await boot(page);
+    for (const link of [page.frameLocator('#frame').locator('a', { hasText: 'on GitHub' }), page.locator('#history a', { hasText: 'GitHub' })]) {
+      const [opened] = await Promise.all([context.waitForEvent('page'), link.click()]);
+      await opened.waitForURL('https://github.com/pranshuparmar/tabserver');
+      await opened.close();
+    }
+  },
+
   async 'it fits on a phone'(page) {
     await page.setViewportSize({ width: 390, height: 844 });
     await boot(page, { reveal: false });
