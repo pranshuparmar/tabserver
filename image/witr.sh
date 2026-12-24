@@ -1,33 +1,28 @@
 #!/usr/bin/env bash
-# Builds witr (https://github.com/pranshuparmar/witr) for the guest. Its releases
-# have no 32-bit x86 binary, so it is compiled here from the release's source.
+# Downloads witr (https://github.com/pranshuparmar/witr) for the machines, and the
+# license texts that have to come with it, and checks them against the release's
+# checksums. To try a build of your own, put the same three files in a folder:
+#   WITR_RELEASE=file:///path/to/folder bash image/witr.sh
 set -euo pipefail
 
-VERSION=v0.4.0
-COMMIT=f10d298522d5f3cf354073bfca81e50f9b528a8a
+VERSION=v0.5.0
+WITR_RELEASE=${WITR_RELEASE:-https://github.com/pranshuparmar/witr/releases/download/$VERSION}
 
 out=$(cd "$(dirname "$0")/.." && pwd)/build
-src=$(mktemp -d)
-trap 'rm -rf "$src"' EXIT
-mkdir -p "$out"
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+cd "$work"
 
-git -c advice.detachedHead=false clone -q --depth 1 --branch "$VERSION" https://github.com/pranshuparmar/witr "$src"
-cd "$src"
-[ "$(git rev-parse HEAD)" = "$COMMIT" ] || { echo "witr $VERSION is not the commit we expect"; exit 1; }
+for file in SHA256SUMS witr-linux-386 witr-licenses.txt; do
+  curl -fsSL --retry 3 "$WITR_RELEASE/$file" -o "$file" || { echo "Could not download $file of witr $VERSION" >&2; exit 1; }
+done
+for file in witr-linux-386 witr-licenses.txt; do
+  awk -v file="$file" '{ name = $2; sub(/^\*/, "", name) } name == file' SHA256SUMS > sum
+  [ -s sum ] || { echo "SHA256SUMS does not list $file" >&2; exit 1; }
+  sha256sum -c sum
+done
 
-pkg=github.com/pranshuparmar/witr/internal/version
-date=$(TZ=UTC git log -1 --date=format-local:%Y-%m-%dT%H:%M:%SZ --format=%cd)
-CGO_ENABLED=0 GOOS=linux GOARCH=386 go build -mod=vendor -trimpath \
-  -ldflags "-s -w -X $pkg.Version=$VERSION -X $pkg.Commit=${COMMIT:0:7} -X $pkg.BuildDate=$date" \
-  -o "$out/witr" .
-
-# The licenses of witr and of the libraries compiled into it, for the site's notices.
 mkdir -p "$out/notices"
-{
-  echo "witr $VERSION"; echo; cat LICENSE
-  find vendor -type f \( -iname 'license*' -o -iname 'copying*' -o -iname 'notice*' \) | LC_ALL=C sort | while read -r file; do
-    printf '\n\n---- %s ----\n\n' "${file#vendor/}"
-    cat "$file"
-  done
-} > "$out/notices/witr.txt"
-ls -la "$out/witr"
+rm -f "$out"/notices/witr*.txt
+install -m 755 witr-linux-386 "$out/witr-linux-386"
+install -m 644 witr-licenses.txt "$out/notices/witr-$VERSION.txt"

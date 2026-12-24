@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
+<title>witr on a real Linux machine</title>
+<meta name="description" content="Try the real witr on a real Linux machine that runs inside your browser tab. Break something, then ask why it is running.">
+<meta name="theme-color" content="#ffffff">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E🔎%3C/text%3E%3C/svg%3E">
+<link rel="stylesheet" href="../assets/xterm.css">
+<link rel="stylesheet" href="witr.css">
+</head>
+<body data-view="intro">
+
+<header>
+  <a id="brand" href="https://github.com/pranshuparmar/witr">witr</a>
+  <span id="where">on a real Linux machine</span>
+  <nav aria-label="More of witr">
+    <a href="https://pranshuparmar.github.io/witr/">Playground</a>
+    <a href="https://github.com/pranshuparmar/witr#2-installation">Install witr</a>
+  </nav>
+</header>
+
+<main>
+  <section id="screen" aria-label="The machine">
+    <div id="terminal"></div>
+    <div id="intro">
+      <h1>The real witr, on a real Linux machine</h1>
+      <p>A small Linux computer runs inside this browser tab. Some things on it need explaining, and witr is installed. You are root, nothing leaves the tab, and Rewind undoes any command.</p>
+      <button id="start" type="button">Start the machine</button>
+      <div id="loading" role="status" hidden>
+        <progress id="bar" max="1" value="0" aria-label="Download progress"></progress>
+      </div>
+      <p id="detail">Downloads about 24 MB.</p>
+      <noscript>The machine is made of JavaScript and WebAssembly, so this page needs JavaScript.</noscript>
+    </div>
+  </section>
+
+  <section id="questions" aria-label="Things to ask about">
+    <article>
+      <h2>Why won’t the shop open?</h2>
+      <p>It needs port 8080, and something already has it. Find out what, stop it, and open the shop again.</p>
+      <button type="button" disabled data-run="service shop start">service shop start</button>
+      <button type="button" disabled data-run="witr --port 8080">witr --port 8080</button>
+      <button type="button" disabled data-run="killall lighttpd">killall lighttpd</button>
+    </article>
+    <article>
+      <h2>Why does report.sh keep coming back?</h2>
+      <p>Kill it and ask right away: only a zombie is left. Ask again a minute later, and it is back.</p>
+      <button type="button" disabled data-run="killall report.sh">killall report.sh</button>
+      <button type="button" disabled data-run="witr report.sh">witr report.sh</button>
+    </article>
+    <article>
+      <h2>What is this updater?</h2>
+      <p>It is running from /tmp, but there is no such file.</p>
+      <button type="button" disabled data-run="ls -A /tmp">ls -A /tmp</button>
+      <button type="button" disabled data-run="witr updater">witr updater</button>
+    </article>
+    <article>
+      <h2>What else is running?</h2>
+      <p>Ask about everything at once.</p>
+      <button type="button" disabled data-run="witr all --summary">witr all --summary</button>
+      <button type="button" disabled data-run="witr all --summary --tree">witr all --summary --tree</button>
+    </article>
+    <article>
+      <h2>Your turn</h2>
+      <p>Start something of your own and ask about that. It is a whole machine, so type anything.</p>
+      <button type="button" disabled data-run="nc -l -p 9000 &amp;">nc -l -p 9000 &amp;</button>
+      <button type="button" disabled data-run="witr --port 9000">witr --port 9000</button>
+    </article>
+  </section>
+</main>
+
+<footer>
+  <label for="timeline">Rewind</label>
+  <input id="timeline" type="range" min="0" max="0" value="0" step="1" disabled>
+  <output id="moment" for="timeline">Run a command, then drag this back to undo it.</output>
+  <nav aria-label="Machines">
+    <span aria-hidden="true">Machine</span>
+    <a href="../">tabserver</a>
+    <a href="./" aria-current="page">witr</a>
+    <a href="https://github.com/pranshuparmar/tabserver" target="_blank" rel="noopener">How it works</a>
+    <a href="../licenses.txt" target="_blank">Licenses</a>
+  </nav>
+</footer>
+
+<script type="module" src="witr.js"></script>
+</body>
+</html>

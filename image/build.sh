@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Builds the guest: an Alpine x86 root filesystem packed as an initramfs, plus its kernel.
-# Needs root (chroot), an x86-64 Debian or Ubuntu host, and build/witr from witr.sh.
-# Output goes to build/.
+# Builds the two machines: Alpine x86 root filesystems packed as initramfs, plus the
+# kernel that they share. Needs root (chroot), an x86-64 Debian or Ubuntu host, and
+# what witr.sh downloads. Output goes to build/ and build/<machine>/.
 set -euo pipefail
 
 BRANCH=v3.25
@@ -61,22 +61,37 @@ grep -q "^linux-virt	[0-9]" "$out/notices/alpine.tsv"
 grep -q "^busybox	[0-9]" "$out/notices/alpine.tsv"
 for text in GPL-2 GPL-3 LGPL-2.1 LGPL-3 Apache-2.0; do cp -L "/usr/share/common-licenses/$text" "$out/notices/$text.txt"; done
 
-echo "== overlay"
-cp -r "$here/rootfs/." "$root/"
-cp "$here/../node_modules/@fontsource-variable/archivo/files/archivo-latin-standard-normal.woff2" "$root/var/www/html/archivo.woff2"
-cp "$out/witr" "$root/usr/local/bin/witr"
-chmod 755 "$root"/etc/init.d/rcS "$root"/usr/local/bin/* "$root"/usr/local/sbin/* "$root"/var/www/html/*.cgi
+echo "== packages done"
 rm -rf "$root"/var/cache/apk/* "$root"/usr/share/{man,doc} "$root"/lib/apk/db/installed
 ln -sf /sbin/init "$root/init"
-chroot "$root" /bin/sh -c 'mkdir -p /var/log/lighttpd /run && chown lighttpd:lighttpd /var/log/lighttpd'
-chown -R 0:0 "$root/var/www" "$root/etc" "$root/usr/local"
 
-echo "== initramfs"
-# Sorted, because this order decides what "rm -rf /" reaches first: the guest lists
-# the newest entries first, so /var goes early and the site dies at once.
-( cd "$root" && find . | sed 's|^\./||' | LC_ALL=C sort > "$work/list" && cp "$work/list" "$root/.list" )
-chroot "$root" /bin/sh -c 'grep -vx -e .list -e . /.list | cpio -o -H newc' > "$work/initramfs"
-gzip -9 -c "$work/initramfs" > "$out/initramfs.gz"
+pack() { # machine, its root filesystem
+  local name=$1 root=$2
+  mkdir -p "$out/$name"
+  cp "$out/witr-linux-386" "$root/usr/local/bin/witr"
+  find "$root"/etc/init.d "$root"/usr/local "$root"/var/www/html -type f \( -path '*bin/*' -o -name rcS -o -name '*.cgi' \) -exec chmod 755 {} +
+  chroot "$root" /bin/sh -c 'mkdir -p /var/log/lighttpd /run && chown lighttpd:lighttpd /var/log/lighttpd'
+  chown -R 0:0 "$root/var/www" "$root/etc" "$root/usr/local" "$root/root" "$root/srv"
+  # Sorted, because this order decides what "rm -rf /" reaches first: the guest lists
+  # the newest entries first, so /var goes early and the site dies at once.
+  ( cd "$root" && find . | sed 's|^\./||' | LC_ALL=C sort > "$work/list" && cp "$work/list" "$root/.list" )
+  chroot "$root" /bin/sh -c 'grep -vx -e .list -e . /.list | cpio -o -H newc' > "$work/initramfs"
+  gzip -9 -c "$work/initramfs" > "$out/$name/initramfs.gz"
+}
+
+echo "== machine: tabserver"
+cp -a "$root" "$work/tabserver"
+cp -r "$here/rootfs/." "$work/tabserver/"
+cp "$here/../node_modules/@fontsource-variable/archivo/files/archivo-latin-standard-normal.woff2" "$work/tabserver/var/www/html/archivo.woff2"
+pack tabserver "$work/tabserver"
+
+echo "== machine: witr"
+# The same files, with rootfs-witr on top and without the website.
+cp -a "$root" "$work/witr"
+cp -r "$here/rootfs/." "$work/witr/"
+rm -rf "$work"/witr/var/www/html/* "$work"/witr/etc/init.d/lighttpd "$work"/witr/etc/lighttpd
+cp -r "$here/rootfs-witr/." "$work/witr/"
+pack witr "$work/witr"
 
 echo "== bios"
 for url in $SEABIOS; do
@@ -91,4 +106,4 @@ cp "$work/bios/usr/share/seabios/bios-256k.bin" "$out/bios.bin"
 cp "$work/bios/usr/share/seabios/vgabios-stdvga.bin" "$out/vgabios.bin"
 cp "$work/bios/usr/share/doc/seabios/copyright" "$out/notices/seabios.txt"
 
-ls -la "$out"
+ls -la "$out" "$out"/{tabserver,witr}

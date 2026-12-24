@@ -1,0 +1,22 @@
+#!/bin/sh
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+mount -t proc proc /proc
+mount -t sysfs sysfs /sys
+mount -t devtmpfs dev /dev 2>/dev/null
+mkdir -p /dev/pts /run
+mount -t devpts devpts /dev/pts
+hostname -F /etc/hostname
+ip link set lo up
+
+# Cron starts jobs on the minute. Begin just before one, so that its job is
+# already running when the machine is saved. The page sets the real time later.
+date -s "2026-01-01 08:59:55" >/dev/null
+service crond start
+
+# Things that somebody once started and forgot. Each comes from a shell that
+# has exited since, so do not expect their stories to be complete.
+sh /root/old-demo/start.sh
+cp /lib/ld-musl-i386.so.1 /tmp/updater
+( /tmp/updater /bin/busybox sleep 30d & )
+sleep 1
+rm /tmp/updater

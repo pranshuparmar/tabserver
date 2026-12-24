@@ -123,6 +123,7 @@ function top() {
   print "<main>\n<h1>This page is process&nbsp;" me ".</h1>\n<div class=\"act\">"
   print "<p>It runs on a Linux server inside your browser, which is still writing this page as you read it. Kill the process and the page dies. To find out why it is running, ask <a href=\"https://github.com/pranshuparmar/witr\" target=\"_blank\" rel=\"noopener\">witr</a>.</p>"
   # The only script here works the button. The picture below is not JavaScript.
-  print "<button id=\"reveal\" type=\"button\" hidden>Show me the server</button>\n</div>\n<script src=\"button.js\"></script>\n<div class=\"live\">"
+  print "<button id=\"reveal\" type=\"button\" hidden>Show me the server</button>"
+  print "<a href=\"https://github.com/pranshuparmar/tabserver\" target=\"_blank\" rel=\"noopener\">How it works, on GitHub</a>\n</div>\n<script src=\"button.js\"></script>\n<div class=\"live\">"
   fflush()
 }

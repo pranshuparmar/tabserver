@@ -1,0 +1,8 @@
+
+You are root on a real Linux machine, and
+this is the real witr. Ask it about anything.
+
+  witr crond          a program by name
+  witr --port 8080    whatever holds a port
+  witr all            everything at once
+

@@ -4,6 +4,13 @@
 
 GitHub Pages only hands over static files. Your browser then wakes up a Linux machine, and that machine's web server answers every request for the site. Delete its files and the site goes down. Close the tab and the server is gone.
 
+There are two machines to load:
+
+| Address | Machine |
+|---|---|
+| [`tabserver/`](https://pranshuparmar.github.io/tabserver/) | The website and its server. This is the default. |
+| [`tabserver/?machine=witr`](https://pranshuparmar.github.io/tabserver/?machine=witr) | [witr](https://github.com/pranshuparmar/witr) on a machine with things to explain. Add `&start` to skip the start button. |
+
 ## How a request travels
 
 ```
@@ -15,7 +22,7 @@ GET /tabserver/live/
   -> Linux -> lighttpd -> a file, or a shell script
 ```
 
-The machine is booted once, at build time, and saved while running. Visitors resume that snapshot, so there is no boot to wait for.
+Each machine is booted once, at build time, and saved while running. Visitors resume its snapshot, so there is no boot to wait for.
 
 The front page is a small awk program that never finishes (`image/rootfs/var/www/html/index.cgi`). It stays running and writes a new picture of the machine into the same response every second, with no JavaScript. Kill it and the page dies.
 
@@ -31,7 +38,7 @@ witr index.cgi
 
 ## Build it
 
-Needs Node 22.15 or newer, Go, and an x86-64 Debian or Ubuntu host with root (the image build uses `chroot`).
+Needs Node 22.15 or newer and an x86-64 Debian or Ubuntu host with root (the image build uses `chroot`).
 
 ```
 npm ci
@@ -47,21 +54,24 @@ npm run serve        # http://localhost:8080/tabserver/
 | Path | What it is |
 |---|---|
 | `image/rootfs/` | Files added to the machine: the website, lighttpd config, init |
-| `image/witr.sh` | Compiles witr for the machine |
-| `image/build.sh` | Alpine root filesystem and kernel |
-| `image/snapshot.mjs` | Boots the image, checks that it answers, saves it |
-| `web/` | The page that hosts the machine |
+| `image/rootfs-witr/` | What the witr machine has on top of that, instead of the website |
+| `image/witr.sh` | Downloads witr's release for the machines |
+| `image/build.sh` | Alpine root filesystems and kernel |
+| `image/snapshot.mjs` | Boots each machine, checks that it works, saves it |
+| `web/computer.js` | A machine with a terminal and Rewind, used by both pages |
+| `web/app.js`, `web/sw.js` | The tabserver page |
+| `web/witr/` | The witr page |
 
 ## Publish it
 
-In the repository's settings, under Pages, set the source to **GitHub Actions**. Every push to `main` then builds the machine, tests the site in a browser and deploys it. The image is never committed.
+In the repository's settings, under Pages, set the source to **GitHub Actions**. Every push to `main` then builds the machines, tests the site in a browser and deploys it. Pull requests are built and tested the same way, but not deployed. The image is never committed.
 
 ## Limits
 
 - `live/` exists only in your own browser. Anyone else asking for it gets GitHub's 404.
 - The machine cannot reach the internet freely. Browser rules (CORS) still apply.
 - The machine's pages share an origin with everything else on the same `github.io` account. That is fine while visitors can only run their own code. It would not be if machines could be shared by link.
-- The first visit downloads about 25 MB.
+- The first visit downloads about 25 MB for each machine.
 
 ## License
 
