@@ -20,7 +20,7 @@ const siteText = (page, text) => page.frameLocator('#frame').locator('body', { h
 const mine = (page) => page.frameLocator('#frame').locator('section:visible .me', { hasText: /^this page \d/ });
 const terminal = (page, text) => page.waitForFunction(
   (t) => document.querySelector('.xterm-rows')?.textContent.replaceAll('\u00a0', ' ').includes(t), text, { timeout: 20000 * SLOW });
-const prompt = (page) => page.waitForSelector('#attacks button:not([disabled])', { timeout: 15000 * SLOW });
+const prompt = (page) => page.waitForSelector('[data-run]:not([disabled])', { timeout: 15000 * SLOW });
 
 async function boot(page, { reveal = true } = {}) {
   await page.goto(site);
@@ -89,7 +89,7 @@ const tests = {
   },
 
   async 'rewinding works when the history is full'(page, context) {
-    await patch(context, 'app.js', 'const HISTORY = 40;', 'const HISTORY = 3;');
+    await patch(context, 'computer.js', 'const HISTORY = 40;', 'const HISTORY = 3;');
     await boot(page);
     for (const n of [1, 2, 3, 4]) {
       await run(page, `echo version-${n} > index.html`);
@@ -155,7 +155,7 @@ const tests = {
 
   async 'a command gets a rewind point even if the page cannot read it'(page, context) {
     // An echo that never seems to arrive, as on a very slow machine.
-    await patch(context, 'app.js', 'const typedCommand = () =>', 'const typedCommand = () => globalThis.blind ? "" :');
+    await patch(context, 'computer.js', 'const typedCommand = () =>', 'const typedCommand = () => globalThis.blind ? "" :');
     await boot(page);
     await page.evaluate(() => { globalThis.blind = true; });
     await run(page, 'echo unread > index.html');
@@ -186,7 +186,7 @@ const tests = {
 
   async 'a request during a rewind waits for the machine'(page, context) {
     // A rewind that takes four seconds longer than usual.
-    await patch(context, 'app.js', 'await assemble(state);', 'await sleep(4000); await assemble(state);');
+    await patch(context, 'computer.js', 'await assemble(state);', 'await sleep(4000); await assemble(state);');
     await boot(page);
     await run(page, 'echo version-1 > index.html');
     await siteText(page, 'version-1');
@@ -210,7 +210,7 @@ const tests = {
   },
 
   async 'a tab that loses the job during a rewind gives it up'(page, context) {
-    await patch(context, 'app.js', 'await assemble(state);', 'globalThis.rewinding = true; await sleep(3000); await assemble(state);');
+    await patch(context, 'computer.js', 'await assemble(state);', 'globalThis.rewinding = true; await sleep(3000); await assemble(state);');
     await boot(page);
     await run(page, 'echo version-1 > index.html');
     await siteText(page, 'version-1');
@@ -416,6 +416,70 @@ const tests = {
     assert.equal(response.status(), 404);
     await page.click('text=Start the server');
     await page.waitForSelector('body[data-view=site]', { timeout: 30000 * SLOW });
+  },
+
+  async 'a link can open the witr machine, which starts on a click'(page) {
+    const downloads = [];
+    page.on('request', (request) => { if (/state\.zst/.test(request.url())) downloads.push(request.url()); });
+    await page.goto(site + '?machine=witr');
+    await page.waitForURL(site + 'witr/');
+    await page.waitForFunction(() => /Downloads \d+ MB/.test(document.querySelector('#detail').textContent));
+    assert.deepEqual(downloads, []);
+    await shot(page, 'witr-intro');
+    await page.click('#start');
+    await prompt(page);
+    assert.equal(downloads.length, 1);
+    assert.match(downloads[0], /\/witr\/vm\//);
+  },
+
+  async 'the witr machine has something to explain'(page) {
+    await page.goto(site + '?machine=witr&start');
+    const ask = async (command, answer) => {
+      await prompt(page);
+      await page.click(`[data-run="${command}"]`);
+      await terminal(page, answer);
+    };
+    await ask('service shop start', 'Address in use');
+    await ask('witr --port 8080', '/root/old-demo');
+    await ask('witr updater', 'running from a deleted binary');
+    await ask('witr report.sh', '→ crond (pid');
+    await ask('killall lighttpd', 'killall lighttpd');
+    await ask('service shop start', 'The shop is open');
+    await ask('nc -l -p 9000 &', 'nc -l -p 9000');
+    await ask('witr --port 9000', '→ nc (pid');
+    await ask('witr all --summary --tree', 'Processes');
+    await prompt(page);
+    await shot(page, 'witr-machine');
+    // Back to before the shop opened: the old demo has the port again.
+    await rewind(page, 0);
+    await moment(page, 'Just before: service shop start');
+    await ask('witr --port 8080', '/root/old-demo');
+  },
+
+  async 'the two machines link to each other, and tabserver is the default'(page) {
+    for (const query of ['', '?machine=tabserver', '?machine=nonsense']) {
+      await page.goto(site + query);
+      await page.waitForSelector('#boot');
+      assert.equal(await page.title(), 'tabserver');
+    }
+    await boot(page);
+    await page.click('#history a:text-is("witr")');
+    await page.waitForSelector('#start');
+    await page.click('footer a:text-is("tabserver")');
+    await page.waitForSelector('body[data-view=site]', { timeout: 30000 * SLOW });
+  },
+
+  async 'the witr page fits on a phone'(page) {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(site + '?machine=witr');
+    await page.waitForSelector('#start');
+    await shot(page, 'phone-witr-intro');
+    await page.click('#start');
+    await prompt(page);
+    await page.click('[data-run="witr --port 8080"]');
+    await terminal(page, '/root/old-demo');
+    await shot(page, 'phone-witr');
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), 0);
   },
 
   async 'it fits on a phone'(page) {

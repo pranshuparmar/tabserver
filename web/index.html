@@ -4,6 +4,15 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
 <title>tabserver</title>
+<script>
+  // tabserver/?machine=witr opens the other machine. Anything else opens this one.
+  const query = new URLSearchParams(location.search);
+  if (query.get('machine') === 'witr') {
+    document.documentElement.hidden = true; // also tells app.js not to start
+    query.delete('machine');
+    location.replace('witr/' + (query.size ? '?' + query : '') + location.hash);
+  }
+</script>
 <meta name="description" content="A website served by a Linux machine running inside your browser tab. No backend. Try to destroy it.">
 <meta name="theme-color" content="#160b05">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath fill='%23ff5a1f' d='M0 3h6l2 3h8v9H0z'/%3E%3C/svg%3E">
@@ -50,7 +59,12 @@
     <label for="timeline">Rewind</label>
     <input id="timeline" type="range" min="0" max="0" value="0" step="1" disabled>
     <output id="moment" for="timeline">Run a command, then drag this back to undo it.</output>
-    <a href="licenses.txt" target="_blank">Licenses</a>
+    <nav aria-label="Machines">
+      <span aria-hidden="true">Machine</span>
+      <a href="./" aria-current="page">tabserver</a>
+      <a href="witr/">witr</a>
+      <a href="licenses.txt" target="_blank">Licenses</a>
+    </nav>
   </section>
 </div>
 

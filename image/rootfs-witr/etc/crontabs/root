@@ -1,0 +1,2 @@
+# Every minute, make sure the report is being written.
+* * * * * /usr/local/bin/report.sh

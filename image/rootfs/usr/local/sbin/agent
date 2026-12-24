@@ -7,6 +7,8 @@ echo "tabserver: ready"
 while read -r cmd arg; do
   case "$cmd" in
     time) date -s "@$arg" >/dev/null; echo "tabserver: time set" ;;
+    # Lets the snapshot builder check the machine before it is saved.
+    run) sh -c "$arg" >/dev/null 2>&1 && echo "tabserver: run ok" || echo "tabserver: run failed" ;;
     trim)
       # Hand freed memory back as zeroes so the snapshot compresses well.
       echo 3 > /proc/sys/vm/drop_caches
