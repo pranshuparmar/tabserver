@@ -20,4 +20,14 @@ date=$(TZ=UTC git log -1 --date=format-local:%Y-%m-%dT%H:%M:%SZ --format=%cd)
 CGO_ENABLED=0 GOOS=linux GOARCH=386 go build -mod=vendor -trimpath \
   -ldflags "-s -w -X $pkg.Version=$VERSION -X $pkg.Commit=${COMMIT:0:7} -X $pkg.BuildDate=$date" \
   -o "$out/witr" .
+
+# The licenses of witr and of the libraries compiled into it, for the site's notices.
+mkdir -p "$out/notices"
+{
+  echo "witr $VERSION"; echo; cat LICENSE
+  find vendor -type f \( -iname 'license*' -o -iname 'copying*' -o -iname 'notice*' \) | LC_ALL=C sort | while read -r file; do
+    printf '\n\n---- %s ----\n\n' "${file#vendor/}"
+    cat "$file"
+  done
+} > "$out/notices/witr.txt"
 ls -la "$out/witr"

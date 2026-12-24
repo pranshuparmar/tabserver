@@ -8,12 +8,16 @@ import { httpRequest } from './http.js';
 const $ = (id) => document.getElementById(id);
 // Not anchored: letters typed before the prompt came back end up in front of it.
 const PROMPT = /^.*?tabserver:\S*[#$] ?/;
+const START_LIMIT = 90000; // ms for the front page to appear
+const HISTORY = 40; // commands that can be undone
 const here = new URL('./', location.href);
 const live = new URL('live/', here);
 
 let emulator;
 let cpu; // v86 itself, compiled once
 let ready = false; // answering requests
+let failed = false; // to start
+let warm = false; // has answered a request since it was last woken
 let aborter = new AbortController(); // aborted when the machine is swapped out
 
 /* ---- Starting ---- */
@@ -31,14 +35,15 @@ async function start() {
   $('boot-detail').textContent = 'Waking it up';
   await assemble(state.buffer);
   terminal.write(await (await get(`vm/console.txt?${manifest.hash}`)).text());
-  await wake();
   claim();
-  openSite();
+  await wake();
+  await giveWay();
+  await openSite();
 }
 
 async function get(url) {
-  const response = await fetch(url);
-  if (!response.ok) throw new Error(`Could not download ${url} (${response.status}). Reload to try again.`);
+  const response = await fetch(url).catch(() => null);
+  if (!response?.ok) throw new Error(`Could not download ${url} (${response?.status ?? 'no connection'}).`);
   return response;
 }
 
@@ -49,13 +54,13 @@ async function download(url, size) {
   for (;;) {
     const { done, value } = await reader.read();
     if (done) break;
-    if (got + value.length > size) throw new Error('The machine image has the wrong size. Reload to try again.');
+    if (got + value.length > size) throw new Error('The machine image has the wrong size.');
     bytes.set(value, got);
     got += value.length;
     $('boot-bar').value = got / size;
     $('boot-detail').textContent = `Downloading the machine: ${(got / 1e6).toFixed(1)} of ${(size / 1e6).toFixed(1)} MB`;
   }
-  if (got !== size) throw new Error('The download stopped early. Reload to try again.');
+  if (got !== size) throw new Error('The download stopped early.');
   return bytes;
 }
 
@@ -79,27 +84,52 @@ async function assemble(state) {
 
 /** Runs the machine and tells it what time it is, since it slept in a snapshot. */
 async function wake() {
+  warm = false;
   await emulator.run();
   emulator.serial0_send(`time ${Math.floor(Date.now() / 1000)}\n`);
   ready = true;
 }
 
-function openSite() {
+/** Opens the front page, and keeps trying while the machine is too slow to answer. */
+async function openSite() {
+  let deadline = performance.now() + START_LIMIT;
   $('address').textContent = live.host + live.pathname;
   $('frame').src = live.href;
-  // The front page says hello, since a page that never ends never loads.
-  $('frame').addEventListener('load', siteArrived, { once: true });
+  for (;;) {
+    // The front page says hello and then never finishes loading, so one that
+    // does finish is an error page.
+    const loaded = new Promise((resolve) => $('frame').addEventListener('load', resolve, { once: true }));
+    await Promise.race([arrival, loaded, sleep(Math.min(30000, deadline - performance.now()))]);
+    if (document.body.dataset.view !== 'boot') return;
+    if (!ready) deadline = performance.now() + START_LIMIT; // paused by another tab
+    if (performance.now() > deadline) throw new Error('The machine is running, but its website did not answer.');
+    $('boot-detail').textContent = 'The machine is slow to answer. Still trying';
+    await sleep(500);
+    if (ready) reloadSite();
+  }
 }
 
-const siteArrived = () => { if (document.body.dataset.view === 'boot') show('site'); };
+let siteArrived;
+const arrival = new Promise((resolve) => {
+  siteArrived = () => {
+    if (document.body.dataset.view === 'boot') show('site');
+    resolve();
+  };
+});
 const show = (view) => { document.body.dataset.view = view; };
 
 /* ---- Requests from the service worker ---- */
 
 navigator.serviceWorker?.addEventListener('message', ({ data, ports: [port] }) => {
-  if (data.type === 'tabserver:probe') port.postMessage(ready);
+  if (data.type === 'tabserver:probe') port.postMessage(condition());
   if (data.type === 'tabserver:request') answer(data, port);
 });
+
+const condition = () => {
+  if (ready) return 'ready';
+  if (failed) return 'failed';
+  return $('taken').open ? 'paused' : 'busy'; // starting or rewinding
+};
 
 let framePage = null; // the request behind the page on screen, while it is open
 
@@ -111,11 +141,13 @@ async function answer(request, port) {
   const swapped = aborter.signal;
   let status;
   if (request.framed) framePage = request;
+  // A machine that was just woken is slow at first, so do not give up on it early.
+  const patience = !warm ? { connectTimeout: 20000, answerTimeout: 20000 } : {};
   try {
     await httpRequest(emulator.network_adapter, request, {
-      head: (head) => { status = head.status; row(status); port.postMessage({ head }); },
+      head: (head) => { warm = true; status = head.status; row(status); port.postMessage({ head }); },
       data: (chunk) => port.postMessage({ chunk }, [chunk.buffer]),
-    }, { signal: AbortSignal.any([swapped, cancel.signal]) });
+    }, { ...patience, signal: AbortSignal.any([swapped, cancel.signal]) });
     port.postMessage({ end: true });
   } catch (error) {
     const arrived = status !== undefined;
@@ -162,15 +194,29 @@ terminal.loadAddon(serializer);
 let typing = Promise.resolve();
 let lastKey = 0;
 let lastEcho = 0;
+const inOrder = (action) => { typing = typing.then(action).catch(console.error); };
 terminal.onData((data) => {
-  typing = typing.then(() => type(data)).catch(console.error);
+  // A paste can hold several commands, and each needs its own rewind point.
+  for (const part of data.split(/(\r)/)) if (part) inOrder(() => type(part));
 });
+let unsent = false; // something was typed since the last Enter
+let tail = ''; // what that was, or null if it was more than plain typing
 async function type(data) {
   if (!ready) return;
-  if (data === '\r') {
+  if (data === '\r' && !inFullScreenApp()) {
     await echoed();
     const command = typedCommand();
-    if (command) return enter(command);
+    // On a slow machine, or in a program that reads lines, we cannot see what
+    // this Enter sends. It still has to be possible to undo it.
+    if (command || unsent) return enter(command || (running ? 'input to a running command' : 'a command that was not on screen yet'));
+  }
+  // Leave out the answer that the terminal gives when asked for the cursor position.
+  if (!/^\x1b\[\d+;\d+R$/.test(data)) {
+    unsent = !inFullScreenApp() && !'\r\x03\x15'.includes(data);
+    if (inFullScreenApp() || '\r\x03\x15'.includes(data)) tail = '';
+    else if (data === '\x7f') tail &&= tail.slice(0, -1);
+    else if (/[\x00-\x1f\x7f]/.test(data)) tail = null; // arrows, Tab and the like
+    else if (tail !== null) tail += data;
   }
   lastKey = performance.now();
   consoleWrite(emulator, data);
@@ -178,9 +224,15 @@ async function type(data) {
 
 /** Waits for the shell to show what was typed, so that we can read it. */
 async function echoed() {
-  const deadline = performance.now() + 1000;
-  while ((consoleBusy() || lastEcho < lastKey) && performance.now() < deadline) await sleep(10);
-  await sleep(10);
+  const began = performance.now();
+  // At the prompt we know what the line should end with. Elsewhere, any reaction counts.
+  const shown = () => !consoleBusy() && lastEcho >= lastKey
+    && (tail === null || !atPrompt() || currentLine().trimEnd().endsWith(tail.trimEnd()));
+  for (;;) {
+    await sleep(10);
+    const now = performance.now();
+    if (shown() || now - Math.max(began, lastEcho) > 1000 || now - began > 10000) return;
+  }
 }
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 terminal.onResize(({ cols, rows }) => emulator && consoleResize(emulator, cols, rows));
@@ -206,6 +258,8 @@ const typedCommand = () => (atPrompt() ? currentLine().replace(PROMPT, '').trim(
 /** Remembers the machine as it is, then lets the command loose on it. */
 async function enter(command) {
   running = true;
+  unsent = false;
+  tail = '';
   updateAttacks();
   await remember(command);
   clearTimeout(settle); // set off by typing the command, not by its result
@@ -248,19 +302,19 @@ function updateAttacks() {
   for (const button of $('attacks').children) button.disabled = !usable;
 }
 $('attacks').addEventListener('click', ({ target }) => {
-  const command = target.dataset.run;
-  if (!command || running || !atPrompt()) return;
+  if (target.dataset.run) inOrder(() => attack(target.dataset.run));
+});
+async function attack(command) {
+  if (!ready || running || !atPrompt()) return;
   running = true;
   updateAttacks();
   consoleWrite(emulator, `\x15${command}`);
   terminal.focus();
-  // Wait for the shell to echo it, so the rewind point shows what was typed.
+  // Wait for the shell to echo it, so that rewinding shows what was typed.
   const deadline = performance.now() + 2000;
-  const poll = setInterval(() => {
-    if (typedCommand() === command) { clearInterval(poll); enter(command); }
-    else if (performance.now() > deadline) { clearInterval(poll); running = false; updateAttacks(); }
-  }, 30);
-});
+  while (typedCommand() !== command && performance.now() < deadline) await sleep(30);
+  await enter(command);
+}
 $('reload').addEventListener('click', reloadSite);
 
 /* ---- Revealing the machine ---- */
@@ -304,52 +358,82 @@ function reveal() {
 /* ---- Rewinding ---- */
 
 const historian = new Worker('history-worker.js');
-const loading = new Map();
+function ask(message, transfer = []) {
+  return new Promise((resolve, reject) => {
+    const { port1, port2 } = new MessageChannel();
+    port1.onmessage = ({ data }) => {
+      port1.close();
+      if (data.error) reject(new Error(data.error));
+      else resolve(data);
+    };
+    historian.postMessage(message, [port2, ...transfer]);
+  });
+}
+
 let nextId = 1;
 // Each point is the machine just before a command. While we are in the past,
 // the last point is the present we left, with command = null.
-let points = [];
+const points = [];
 let at = 0;
 const inPast = () => points.at(-1)?.command === null;
 
-historian.onmessage = ({ data }) => {
-  if (data.type === 'loaded') {
-    loading.get(data.id)?.(data.state);
-    loading.delete(data.id);
-  } else if (data.dropped.length) {
-    const before = points.length;
-    points = points.filter((p) => !data.dropped.includes(p.id));
-    at = Math.max(0, at - (before - points.length));
-    drawTimeline();
-  }
-};
+/** Forgets a range of points. */
+function forget(from, count) {
+  const ids = points.splice(from, count).map((p) => p.id);
+  if (ids.length) ask({ type: 'drop', ids }).catch(console.error);
+}
 
+/** Adds the machine as it is now to the end. `saved` resolves once that is safe. */
 async function snapshot(command) {
   const point = { id: nextId++, command, screen: serializer.serialize({ scrollback: 200 }) };
   const state = await emulator.save_state();
-  historian.postMessage({ type: 'save', id: point.id, state }, [state]);
   points.push(point);
+  return { point, saved: ask({ type: 'save', id: point.id, state }, [state]) };
 }
 
 async function remember(command) {
-  if (inPast()) historian.postMessage({ type: 'drop', ids: points.splice(at).map((p) => p.id) });
-  await snapshot(command);
+  if (inPast()) forget(at, Infinity);
+  try {
+    const { point, saved } = await snapshot(command);
+    // Probably out of memory. The command goes ahead, but do not offer to undo it.
+    saved.catch((error) => {
+      console.error(error);
+      inOrder(() => {
+        const lost = points.indexOf(point);
+        if (lost < 0) return;
+        forget(lost, 1);
+        if (lost < at) at -= 1;
+        drawTimeline();
+      });
+    });
+    if (points.length > HISTORY) forget(0, points.length - HISTORY);
+  } catch (error) {
+    console.error(error);
+  }
   at = points.length;
   drawTimeline();
 }
 
 let travelling = false;
-async function travel(target) {
-  if (travelling || target === at) return;
+async function travel(point) {
+  if (!ready || !points.includes(point) || points[at] === point) return drawTimeline();
   travelling = true;
   $('timeline').disabled = true;
+  let problem;
   try {
-    if (!inPast()) await snapshot(null);
-    const point = points[target];
-    const state = await new Promise((resolve) => {
-      loading.set(point.id, resolve);
-      historian.postMessage({ type: 'load', id: point.id });
-    });
+    if (!inPast()) {
+      // The present comes on top of the limit, or saving it could cost us the
+      // very point that we are going to.
+      const present = await snapshot(null);
+      try {
+        await present.saved;
+      } catch (error) {
+        forget(points.indexOf(present.point), 1);
+        throw error;
+      }
+      at = points.length - 1;
+    }
+    const { state } = await ask({ type: 'load', id: point.id });
 
     ready = false;
     aborter.abort();
@@ -357,26 +441,27 @@ async function travel(target) {
     consoleClear();
     await emulator.stop();
     await assemble(state);
-    siteStale = running = false;
+    siteStale = running = unsent = false;
+    tail = '';
     clearTimeout(giveUp);
     terminal.reset();
     await new Promise((resolve) => terminal.write(point.screen, resolve));
     await wake();
     consoleResize(emulator, terminal.cols, terminal.rows);
 
-    at = target;
-    if (point.command === null) {
-      // Back in the present, which moves on from here.
-      historian.postMessage({ type: 'drop', ids: [points.pop().id] });
-      at = points.length;
-    } else {
-      consoleWrite(emulator, '\x15'); // the command is still typed in; clear it
-    }
+    at = points.indexOf(point);
+    if (point.command === null) forget(at, 1); // back in the present, which moves on from here
+    else consoleWrite(emulator, '\x15'); // the command is still typed in; clear it
     reloadSite();
+  } catch (error) {
+    console.error(error);
+    problem = `Could not rewind: ${error.message}${ready ? '' : '. Reload to start a new server.'}`;
   } finally {
     travelling = false;
     drawTimeline();
+    if (problem) $('moment').textContent = problem;
     updateAttacks();
+    await giveWay();
   }
 }
 
@@ -394,31 +479,51 @@ function describe(index) {
   $('timeline').setAttribute('aria-valuetext', text);
 }
 $('timeline').addEventListener('input', (e) => describe(Number(e.target.value)));
-$('timeline').addEventListener('change', (e) => travel(Number(e.target.value)));
+$('timeline').addEventListener('change', (e) => {
+  // Remember which point it is, since commands still being typed may shift them.
+  const point = points[Number(e.target.value)];
+  if (!travelling) inOrder(() => travel(point));
+});
 
 /* ---- One server at a time ---- */
 
 const tabs = new BroadcastChannel('tabserver');
-const claim = () => tabs.postMessage('claim');
-tabs.onmessage = async () => {
-  if (!ready) return;
+let claimed = 0; // when this tab last took the job
+let outbid = false; // another tab has taken it since
+function claim() {
+  claimed = Date.now() + Math.random(); // so that two claims are never equal
+  outbid = false;
+  tabs.postMessage({ at: claimed });
+}
+tabs.onmessage = ({ data }) => {
+  if (data.at < claimed) return; // that tab hears our claim too, and gives way
+  outbid = true;
+  giveWay();
+};
+/** Pauses if another tab took over, but never in the middle of a rewind. */
+async function giveWay() {
+  if (!outbid || !ready || travelling) return;
   ready = false;
   await emulator.stop();
   $('taken').showModal();
-};
+}
 $('taken').addEventListener('cancel', (e) => e.preventDefault());
 $('take-back').addEventListener('click', async () => {
   $('taken').close();
   claim();
   await wake();
+  await giveWay();
   reloadSite();
 });
 
+$('boot-retry').addEventListener('click', () => location.reload());
 start().then(() => {
   setTimeout(() => sessionStorage.removeItem('bypassed'), 5000);
 }, (error) => {
   console.error(error);
+  failed = !ready;
   $('boot-title').textContent = 'The server did not start';
+  $('boot-retry').hidden = false;
   $('boot-bar').hidden = true;
   $('boot-detail').textContent = error.message;
 });

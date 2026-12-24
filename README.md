@@ -31,7 +31,7 @@ witr index.cgi
 
 ## Build it
 
-Needs Node 22.15 or newer, Go, and an x86-64 Linux host with root (the image build uses `chroot`).
+Needs Node 22.15 or newer, Go, and an x86-64 Debian or Ubuntu host with root (the image build uses `chroot`).
 
 ```
 npm ci
@@ -42,7 +42,7 @@ npm run site
 npm run serve        # http://localhost:8080/tabserver/
 ```
 
-`npm test` drives the built site in Chromium and needs Playwright installed.
+`npm test` drives the built site in Chromium. Run `npx playwright install chromium` once before it. On a slow computer, try `WORKERS=1 SLOW=2 npm test`.
 
 | Path | What it is |
 |---|---|
@@ -54,7 +54,7 @@ npm run serve        # http://localhost:8080/tabserver/
 
 ## Publish it
 
-In the repository's settings, under Pages, set the source to **GitHub Actions**. Every push to `main` then builds the machine and deploys it. The image is never committed.
+In the repository's settings, under Pages, set the source to **GitHub Actions**. Every push to `main` then builds the machine, tests the site in a browser and deploys it. The image is never committed.
 
 ## Limits
 
@@ -62,6 +62,10 @@ In the repository's settings, under Pages, set the source to **GitHub Actions**.
 - The machine cannot reach the internet freely. Browser rules (CORS) still apply.
 - The machine's pages share an origin with everything else on the same `github.io` account. That is fine while visitors can only run their own code. It would not be if machines could be shared by link.
 - The first visit downloads about 25 MB.
+
+## License
+
+The code in this repository is under the [Apache License 2.0](LICENSE). The published site also contains Linux, BusyBox and other programs under their own licenses, the GPL among them. Each build lists them, with versions and where to get their source, in [`licenses.txt`](https://pranshuparmar.github.io/tabserver/licenses.txt).
 
 ## Built on
 

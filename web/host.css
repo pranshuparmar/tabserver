@@ -54,6 +54,7 @@ button, input { font: inherit; }
 #boot-bar::-webkit-progress-bar { background: var(--line); }
 #boot-bar::-webkit-progress-value { background: var(--hot); }
 #boot-bar::-moz-progress-bar { background: var(--hot); }
+#boot-retry { align-self: start; font-size: 1rem; }
 body:not([data-view="boot"]) #boot { opacity: 0; visibility: hidden; }
 
 /* The site fills the window, then steps back to share it with the machine */
@@ -75,7 +76,7 @@ body:not([data-view="boot"]) #boot { opacity: 0; visibility: hidden; }
 
 .bar { flex: none; display: flex; align-items: center; gap: .5rem; height: 0; overflow: hidden; transition: height var(--move); }
 [data-view="split"] .bar { height: 2.75rem; padding: 0 2px .5rem; }
-.bar button, .bar a, dialog button {
+.bar button, .bar a, dialog button, #boot-retry {
   flex: none;
   padding: .35rem .7rem;
   border: 1px solid var(--line);
@@ -85,7 +86,7 @@ body:not([data-view="boot"]) #boot { opacity: 0; visibility: hidden; }
   text-decoration: none;
   cursor: pointer;
 }
-.bar button:hover:not(:disabled), .bar a:hover, dialog button:hover { border-color: var(--hot); }
+.bar button:hover:not(:disabled), .bar a:hover, dialog button:hover, #boot-retry:hover { border-color: var(--hot); }
 .bar button:disabled { opacity: .5; cursor: default; }
 #address { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--quiet); }
 #attacks { overflow-x: auto; scrollbar-width: none; }
@@ -105,6 +106,7 @@ body:not([data-view="boot"]) #boot { opacity: 0; visibility: hidden; }
 #history label { font-weight: 700; }
 #timeline { flex: 1 1 12rem; min-width: 6rem; accent-color: var(--hot); }
 #moment { flex: 1 1 22rem; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--quiet); }
+#history a { order: 1; color: var(--quiet); }
 
 dialog { border: 0; border-radius: 4px; padding: 1.5rem; background: var(--text); color: var(--ink); font-size: 1rem; }
 dialog::backdrop { background: rgb(13 6 3 / .8); }
@@ -115,7 +117,8 @@ dialog p { margin: 0 0 1rem; }
   [data-view="split"] #stage { grid-template: minmax(0, 1fr) minmax(0, 1.3fr) 4.25rem / minmax(0, 1fr); gap: .5rem; padding: .5rem .5rem 0; }
   #requests { height: 4.6rem; margin-top: .5rem; }
   #history { flex-wrap: wrap; gap: 0 .75rem; align-content: center; }
-  #moment { flex-basis: 100%; }
+  #history a { order: 0; }
+  #moment { order: 1; flex-basis: 100%; }
 }
 @media (prefers-reduced-motion: reduce) {
   * { transition-duration: .01s !important; transition-delay: 0s !important; }

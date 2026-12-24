@@ -28,6 +28,7 @@ jobs:
           go-version: stable
           cache: false
       - run: npm ci
+      - run: node test/parser.mjs
       - run: bash image/witr.sh
       # chroot needs root
       - run: sudo bash image/build.sh
@@ -35,6 +36,21 @@ jobs:
       # Fails if the machine does not boot or its web server does not answer.
       - run: npm run snapshot
       - run: npm run site
+      # Nothing is published unless the site works in a browser. The runner is
+      # slower than a visitor's computer, so give the tests more time.
+      - run: npx playwright install --with-deps --only-shell chromium
+      - run: npm test
+        env:
+          WORKERS: 2
+          SLOW: 2
+          RETRIES: 1
+          SHOTS: ${{ runner.temp }}/shots
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: screenshots
+          path: ${{ runner.temp }}/shots
+          if-no-files-found: ignore
       - uses: actions/upload-pages-artifact@v5
         with:
           path: dist

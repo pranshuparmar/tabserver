@@ -1,6 +1,7 @@
 // Assembles dist/, the exact set of files that GitHub Pages serves.
 import { createHash } from 'node:crypto';
 import { cp, mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { notices } from './notices.mjs';
 import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
@@ -26,5 +27,6 @@ await cp(root + 'build/console.txt', root + 'dist/vm/console.txt');
 const { size } = await stat(root + 'build/state.zst');
 const hash = createHash('sha256').update(await readFile(root + 'build/state.zst')).digest('hex').slice(0, 12);
 await writeFile(root + 'dist/vm/manifest.json', JSON.stringify({ size, hash }));
+await writeFile(root + 'dist/licenses.txt', await notices(root));
 await writeFile(root + 'dist/.nojekyll', '');
 console.log(`dist/ is ready. Machine image: ${(size / 1e6).toFixed(1)} MB, ${hash}`);

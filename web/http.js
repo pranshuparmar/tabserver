@@ -16,9 +16,10 @@ export class GatewayError extends Error {
  * @param request  { method, path, headers: [[name, value]], body?: Uint8Array }
  * @param on       { head({status, statusText, headers}), data(Uint8Array) }
  * @param signal   aborts the request
+ * The time limits are for connecting, for the first bytes, and for silence after those.
  * @returns a promise that resolves at the end of the body, or rejects with a GatewayError
  */
-export function httpRequest(net, request, on, { signal, connectTimeout = 3000, timeout = 10000 } = {}) {
+export function httpRequest(net, request, on, { signal, connectTimeout = 3000, answerTimeout = 10000, timeout = 10000 } = {}) {
   return new Promise((resolve, reject) => {
     let conn;
     try {
@@ -30,6 +31,7 @@ export function httpRequest(net, request, on, { signal, connectTimeout = 3000, t
     }
     const parser = new ResponseParser(request.method, on);
     let connected = false;
+    let answered = false;
     let settled = false;
     let timer;
 
@@ -50,7 +52,7 @@ export function httpRequest(net, request, on, { signal, connectTimeout = 3000, t
     const abort = () => fail(502, 'The machine was changed while it was answering.');
     const touch = () => {
       clearTimeout(timer);
-      timer = setTimeout(() => fail(504, 'The machine did not answer in time.'), connected ? timeout : connectTimeout);
+      timer = setTimeout(() => fail(504, 'The machine did not answer in time.'), !connected ? connectTimeout : !answered ? answerTimeout : timeout);
     };
     const ended = () => {
       if (parser.finish()) settle(resolve);
@@ -72,6 +74,7 @@ export function httpRequest(net, request, on, { signal, connectTimeout = 3000, t
     });
     conn.on('data', (bytes) => {
       if (settled) return;
+      answered = true;
       touch();
       try {
         if (parser.push(bytes)) settle(resolve);

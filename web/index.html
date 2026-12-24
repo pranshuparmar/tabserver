@@ -17,6 +17,7 @@
   <p id="boot-title">Starting a Linux server in this tab</p>
   <progress id="boot-bar" max="1" value="0" aria-label="Download progress"></progress>
   <p id="boot-detail">&nbsp;</p>
+  <button id="boot-retry" type="button" hidden>Try again</button>
   <noscript>The server is made of JavaScript and WebAssembly, so this page needs JavaScript.</noscript>
 </div>
 
@@ -49,6 +50,7 @@
     <label for="timeline">Rewind</label>
     <input id="timeline" type="range" min="0" max="0" value="0" step="1" disabled>
     <output id="moment" for="timeline">Run a command, then drag this back to undo it.</output>
+    <a href="licenses.txt" target="_blank">Licenses</a>
   </section>
 </div>
 

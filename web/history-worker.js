@@ -4,28 +4,26 @@
 
 const PAGE = 4096;
 const WORDS = PAGE / 4;
-const LIMIT = 40;
 
 let pages = new Map(); // hash -> [Uint32Array, ...]
 const snapshots = new Map(); // id -> { length, ranges: [{ offset, pages, tail }] }
 
-self.onmessage = ({ data }) => {
-  if (data.type === 'save') {
-    snapshots.set(data.id, split(data.state));
-    const dropped = [];
-    while (snapshots.size > LIMIT) {
-      const oldest = snapshots.keys().next().value;
-      snapshots.delete(oldest);
-      dropped.push(oldest);
+// The page decides what to keep. Every message gets an answer on its own port.
+self.onmessage = ({ data, ports: [port] }) => {
+  try {
+    if (data.type === 'save') {
+      snapshots.set(data.id, split(data.state));
+      port.postMessage({});
+    } else if (data.type === 'load') {
+      const state = join(snapshots.get(data.id));
+      port.postMessage({ state }, [state]);
+    } else if (data.type === 'drop') {
+      for (const id of data.ids) snapshots.delete(id);
+      collect();
+      port.postMessage({});
     }
-    if (dropped.length) collect();
-    self.postMessage({ type: 'saved', id: data.id, dropped, bytes: storedBytes() });
-  } else if (data.type === 'load') {
-    const state = join(snapshots.get(data.id));
-    self.postMessage({ type: 'loaded', id: data.id, state }, [state]);
-  } else if (data.type === 'drop') {
-    for (const id of data.ids) snapshots.delete(id);
-    collect();
+  } catch (error) {
+    port.postMessage({ error: error.message });
   }
 };
 
@@ -83,10 +81,4 @@ function collect() {
     if (kept.length) pages.set(hash, kept);
     else pages.delete(hash);
   }
-}
-
-function storedBytes() {
-  let count = 0;
-  for (const bucket of pages.values()) count += bucket.length;
-  return count * PAGE;
 }

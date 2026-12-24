@@ -1,5 +1,7 @@
 // Drives the built site in Chromium. Needs dist/ and an installed Playwright.
-// SHOTS=<dir> also saves screenshots.
+// SHOTS=<dir> also saves screenshots. ONLY=<text> picks tests by name.
+// On a slow computer: WORKERS=1 runs one machine at a time, SLOW=2 doubles the
+// time limits, and RETRIES=1 repeats failed tests, one at a time.
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { serve } from '../scripts/serve.mjs';
@@ -9,21 +11,22 @@ const { chromium } = createRequire(import.meta.url)('playwright');
 const server = await serve(0);
 const site = `http://localhost:${server.address().port}/tabserver/`;
 const browser = await chromium.launch();
+const { WORKERS = 3, SLOW = 1, RETRIES = 0 } = process.env;
 const HEADLINE = /This page is process.\d+/;
 
 const shot = (page, name) => process.env.SHOTS && page.screenshot({ path: `${process.env.SHOTS}/${name}.png` });
-const siteText = (page, text) => page.frameLocator('#frame').locator('body', { hasText: text }).waitFor({ timeout: 15000 });
+const siteText = (page, text) => page.frameLocator('#frame').locator('body', { hasText: text }).waitFor({ timeout: 15000 * SLOW });
 // The block for this page in the newest picture that the server has drawn.
 const mine = (page) => page.frameLocator('#frame').locator('section:visible .me', { hasText: /^this page \d/ });
 const terminal = (page, text) => page.waitForFunction(
-  (t) => document.querySelector('.xterm-rows')?.textContent.replaceAll('\u00a0', ' ').includes(t), text, { timeout: 10000 });
-const prompt = (page) => page.waitForSelector('#attacks button:not([disabled])', { timeout: 15000 });
+  (t) => document.querySelector('.xterm-rows')?.textContent.replaceAll('\u00a0', ' ').includes(t), text, { timeout: 20000 * SLOW });
+const prompt = (page) => page.waitForSelector('#attacks button:not([disabled])', { timeout: 15000 * SLOW });
 
 async function boot(page, { reveal = true } = {}) {
   await page.goto(site);
-  await page.waitForSelector('body[data-view=site]', { timeout: 30000 });
+  await page.waitForSelector('body[data-view=site]', { timeout: 30000 * SLOW });
   await siteText(page, HEADLINE);
-  await mine(page).waitFor({ timeout: 15000 });
+  await mine(page).waitFor({ timeout: 15000 * SLOW });
   if (!reveal) return;
   await page.frameLocator('#frame').locator('#reveal').click();
   await prompt(page);
@@ -41,6 +44,18 @@ async function rewind(page, to) {
     slider.dispatchEvent(new Event('change'));
   }, to);
 }
+
+/** Serves one of our files with a change in it, to provoke something rare. */
+async function patch(context, file, from, to) {
+  await context.route(`**/tabserver/${file}`, async (route) => {
+    const response = await route.fetch();
+    const text = await response.text();
+    if (!text.includes(from)) throw new Error(`${file} does not contain: ${from}`);
+    await route.fulfill({ response, body: text.replace(from, to) });
+  });
+}
+const moment = (page, text) => page.waitForFunction(
+  (t) => document.querySelector('#moment').textContent === t, text);
 
 const tests = {
   async 'rm -rf / kills the site, and rewinding brings it back'(page) {
@@ -70,6 +85,144 @@ const tests = {
     await rewind(page, 2);
     await siteText(page, 'version-2');
     await rewind(page, 0);
+    await siteText(page, HEADLINE);
+  },
+
+  async 'rewinding works when the history is full'(page, context) {
+    await patch(context, 'app.js', 'const HISTORY = 40;', 'const HISTORY = 3;');
+    await boot(page);
+    for (const n of [1, 2, 3, 4]) {
+      await run(page, `echo version-${n} > index.html`);
+      await siteText(page, `version-${n}`);
+    }
+    await prompt(page);
+    assert.equal(await page.getAttribute('#timeline', 'max'), '3');
+    // The oldest point: just before version-2.
+    await rewind(page, 0);
+    await siteText(page, 'version-1');
+    await moment(page, 'Just before: echo version-2 > index.html');
+    await rewind(page, 1);
+    await siteText(page, 'version-2');
+    await moment(page, 'Just before: echo version-3 > index.html');
+    // A new command replaces the future that it leaves.
+    await run(page, 'echo other > index.html');
+    await siteText(page, 'other');
+    await moment(page, 'Now');
+    assert.equal(await page.getAttribute('#timeline', 'max'), '2');
+    await rewind(page, 1);
+    await siteText(page, 'version-2');
+    await rewind(page, 2);
+    await siteText(page, 'other');
+  },
+
+  async 'a rewind that fails says so, and the next one works'(page, context) {
+    await patch(context, 'history-worker.js', 'const state = join(',
+      "if (!self.failed) { self.failed = true; throw new Error('no memory'); } const state = join(");
+    await boot(page);
+    await run(page, 'echo version-1 > index.html');
+    await siteText(page, 'version-1');
+    await rewind(page, 0);
+    await page.waitForFunction(() => document.querySelector('#moment').textContent.startsWith('Could not rewind'));
+    await siteText(page, 'version-1');
+    await rewind(page, 0);
+    await siteText(page, HEADLINE);
+    await moment(page, 'Just before: echo version-1 > index.html');
+  },
+
+  async 'a slow start waits instead of showing an error'(page, context) {
+    await patch(context, 'http.js', 'let conn;',
+      "if ((globalThis.tries = (globalThis.tries ?? 0) + 1) < 3) { reject(new GatewayError(504, 'Too slow.')); return; } let conn;");
+    await page.addInitScript(() => addEventListener('DOMContentLoaded', () => {
+      if (parent !== window) return;
+      new MutationObserver(() => { globalThis.arrivedAfter ??= globalThis.tries; })
+        .observe(document.body, { attributeFilter: ['data-view'] });
+    }));
+    await boot(page);
+    assert.ok(await page.evaluate(() => globalThis.arrivedAfter) >= 3, 'an error page was shown');
+  },
+
+  async 'a start that never succeeds offers another try'(page, context) {
+    await patch(context, 'http.js', 'let conn;', "reject(new GatewayError(504, 'Too slow.')); return; let conn;");
+    await patch(context, 'app.js', 'const START_LIMIT = 90000;', 'const START_LIMIT = 3000;');
+    await page.goto(site);
+    await page.waitForSelector('#boot-retry:visible', { timeout: 30000 * SLOW });
+    assert.equal(await page.getAttribute('body', 'data-view'), 'boot');
+    await context.unrouteAll();
+    await page.click('#boot-retry');
+    await page.waitForSelector('body[data-view=site]', { timeout: 30000 * SLOW });
+    await siteText(page, HEADLINE);
+  },
+
+  async 'a command gets a rewind point even if the page cannot read it'(page, context) {
+    // An echo that never seems to arrive, as on a very slow machine.
+    await patch(context, 'app.js', 'const typedCommand = () =>', 'const typedCommand = () => globalThis.blind ? "" :');
+    await boot(page);
+    await page.evaluate(() => { globalThis.blind = true; });
+    await run(page, 'echo unread > index.html');
+    await page.waitForFunction(() => document.querySelector('#timeline').max === '1');
+    await page.evaluate(() => { globalThis.blind = false; });
+    await siteText(page, 'unread');
+    // Enter on an empty line changes nothing, so it gets none.
+    await prompt(page);
+    await page.locator('.xterm-helper-textarea').press('Enter');
+    await page.waitForTimeout(1500);
+    assert.equal(await page.getAttribute('#timeline', 'max'), '1');
+    await rewind(page, 0);
+    await siteText(page, HEADLINE);
+  },
+
+  async 'a pasted command with its line break gets a rewind point'(page) {
+    await boot(page);
+    await page.locator('.xterm-helper-textarea').evaluate((el) => {
+      const data = new DataTransfer();
+      data.setData('text/plain', 'echo pasted > index.html\n');
+      el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true }));
+    });
+    await siteText(page, 'pasted');
+    await rewind(page, 0);
+    await siteText(page, HEADLINE);
+    await moment(page, 'Just before: echo pasted > index.html');
+  },
+
+  async 'a request during a rewind waits for the machine'(page, context) {
+    // A rewind that takes four seconds longer than usual.
+    await patch(context, 'app.js', 'await assemble(state);', 'await sleep(4000); await assemble(state);');
+    await boot(page);
+    await run(page, 'echo version-1 > index.html');
+    await siteText(page, 'version-1');
+    await prompt(page);
+    const other = await context.newPage();
+    await rewind(page, 0);
+    await page.waitForTimeout(1500);
+    const response = await other.goto(site + 'live/style.css');
+    assert.equal(response.status(), 200);
+  },
+
+  async 'a paused server is not reported as gone'(page, context) {
+    await boot(page, { reveal: false });
+    const second = await context.newPage();
+    await boot(second, { reveal: false });
+    await page.waitForSelector('#taken[open]');
+    await second.close();
+    const other = await context.newPage();
+    assert.equal((await other.goto(site + 'live/')).status(), 503);
+    await other.waitForSelector('text=paused in another tab');
+  },
+
+  async 'a tab that loses the job during a rewind gives it up'(page, context) {
+    await patch(context, 'app.js', 'await assemble(state);', 'globalThis.rewinding = true; await sleep(3000); await assemble(state);');
+    await boot(page);
+    await run(page, 'echo version-1 > index.html');
+    await siteText(page, 'version-1');
+    await prompt(page);
+    const other = await context.newPage();
+    await other.goto(site + '404.html');
+    await rewind(page, 0);
+    await page.waitForFunction(() => globalThis.rewinding);
+    // What a tab says when it takes over.
+    await other.evaluate(() => new BroadcastChannel('tabserver').postMessage({ at: Date.now() }));
+    await page.waitForSelector('#taken[open]');
+    await page.click('#take-back');
     await siteText(page, HEADLINE);
   },
 
@@ -262,7 +415,7 @@ const tests = {
     const response = await page.goto(site + 'live/anything');
     assert.equal(response.status(), 404);
     await page.click('text=Start the server');
-    await page.waitForSelector('body[data-view=site]', { timeout: 30000 });
+    await page.waitForSelector('body[data-view=site]', { timeout: 30000 * SLOW });
   },
 
   async 'it fits on a phone'(page) {
@@ -277,14 +430,14 @@ const tests = {
   },
 };
 
-let failed = 0;
-const queue = Object.entries(tests).filter(([name]) => name.includes(process.env.ONLY ?? ''));
+let queue = Object.entries(tests).filter(([name]) => name.includes(process.env.ONLY ?? ''));
+let failed = [];
 async function worker() {
   for (let next; (next = queue.shift());) {
     const [name, test] = next;
     const context = await browser.newContext({ viewport: { width: 1360, height: 820 } });
     const page = await context.newPage();
-    page.setDefaultTimeout(15000);
+    page.setDefaultTimeout(15000 * SLOW);
     const errors = [];
     page.on('pageerror', (error) => errors.push(error.message));
     const began = Date.now();
@@ -293,14 +446,24 @@ async function worker() {
       assert.deepEqual(errors, [], 'page errors');
       console.log(`ok    ${name} (${((Date.now() - began) / 1000).toFixed(1)}s)`);
     } catch (error) {
-      failed += 1;
+      failed.push(next);
       console.log(`FAIL  ${name}\n      ${error.message.split('\n').slice(0, 6).join('\n      ')}\n      ${errors.join('\n      ')}`);
+      if (!page.isClosed()) console.log(await page.evaluate(() => {
+        const text = (selector) => document.querySelector(selector)?.innerText.trim().replace(/\t\s*/g, ' ').replace(/\s*\n\s*/g, '\n      | ');
+        return `      view ${document.body.dataset.view}, timeline "${text('#moment')}"\n      | ${text('.xterm-rows')}\n      | ${text('#requests tbody')}`;
+      }).catch((e) => e.message));
       if (!page.isClosed()) await shot(page, `fail-${name.replace(/\W+/g, '-')}`);
     }
     await context.close();
   }
 }
-await Promise.all([worker(), worker(), worker()]);
+await Promise.all(Array.from({ length: Number(WORKERS) }, worker));
+for (let round = 1; failed.length && round <= RETRIES; round++) {
+  console.log(`\nTrying again: ${failed.length} failed`);
+  queue = failed;
+  failed = [];
+  await worker();
+}
 await browser.close();
 server.close();
-process.exit(failed ? 1 : 0);
+process.exit(failed.length ? 1 : 0);

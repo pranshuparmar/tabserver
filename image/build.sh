@@ -1,12 +1,14 @@
 #!/usr/bin/env bash
 # Builds the guest: an Alpine x86 root filesystem packed as an initramfs, plus its kernel.
-# Needs root (chroot), an x86-64 Linux host, and build/witr from witr.sh.
+# Needs root (chroot), an x86-64 Debian or Ubuntu host, and build/witr from witr.sh.
 # Output goes to build/.
 set -euo pipefail
 
 BRANCH=v3.25
 MIRROR=https://dl-cdn.alpinelinux.org/alpine/$BRANCH
-SEABIOS=https://deb.debian.org/debian/pool/main/s/seabios/seabios_1.17.0-1_all.deb
+# Debian removes old versions from its mirrors, but its archive keeps them.
+SEABIOS="https://snapshot.debian.org/archive/debian/20250909T203333Z/pool/main/s/seabios/seabios_1.17.0-1_all.deb
+https://deb.debian.org/debian/pool/main/s/seabios/seabios_1.17.0-1_all.deb"
 SEABIOS_SHA256=3b957cbc305adaeafec78db2575bd122107647c653ba8eaa4f4348f9153295d0
 PACKAGES="alpine-baselayout alpine-release busybox lighttpd nano ncurses-terminfo-base"
 
@@ -42,6 +44,23 @@ for m in failover net_failover virtio_net; do
   test -s "$root/lib/modules/net/$m.ko"
 done
 
+echo "== notices"
+mkdir -p "$out/notices"
+{
+  # What apk installed: name, version, license, and the recipe it was built from.
+  awk -F: '
+    /^$/ { if (name) print name "\t" version "\t" license "\t" origin "\t" commit; name = "" }
+    { value = $0; sub(/^[^:]*:/, "", value) }
+    $1 == "P" { name = value } $1 == "V" { version = value } $1 == "L" { license = value }
+    $1 == "o" { origin = value } $1 == "c" { commit = value }
+  ' "$root/lib/apk/db/installed"
+  tar xzOf "$work"/linux-virt-*.apk .PKGINFO 2>/dev/null | awk -F ' = ' '
+    { v[$1] = $2 } END { print v["pkgname"] "\t" v["pkgver"] "\t" v["license"] "\t" v["origin"] "\t" v["commit"] }'
+} > "$out/notices/alpine.tsv"
+grep -q "^linux-virt	[0-9]" "$out/notices/alpine.tsv"
+grep -q "^busybox	[0-9]" "$out/notices/alpine.tsv"
+for text in GPL-2 GPL-3 LGPL-2.1 LGPL-3 Apache-2.0; do cp -L "/usr/share/common-licenses/$text" "$out/notices/$text.txt"; done
+
 echo "== overlay"
 cp -r "$here/rootfs/." "$root/"
 cp "$here/../node_modules/@fontsource-variable/archivo/files/archivo-latin-standard-normal.woff2" "$root/var/www/html/archivo.woff2"
@@ -60,10 +79,16 @@ chroot "$root" /bin/sh -c 'grep -vx -e .list -e . /.list | cpio -o -H newc' > "$
 gzip -9 -c "$work/initramfs" > "$out/initramfs.gz"
 
 echo "== bios"
-curl -fsS "$SEABIOS" -o "$work/seabios.deb"
-echo "$SEABIOS_SHA256  $work/seabios.deb" | sha256sum -c --quiet
+for url in $SEABIOS; do
+  curl -fsSL --retry 2 --max-time 60 "$url" -o "$work/download" || continue
+  echo "$SEABIOS_SHA256  $work/download" | sha256sum -c --quiet || continue
+  mv "$work/download" "$work/seabios.deb"
+  break
+done
+test -s "$work/seabios.deb"
 dpkg-deb -x "$work/seabios.deb" "$work/bios"
 cp "$work/bios/usr/share/seabios/bios-256k.bin" "$out/bios.bin"
 cp "$work/bios/usr/share/seabios/vgabios-stdvga.bin" "$out/vgabios.bin"
+cp "$work/bios/usr/share/doc/seabios/copyright" "$out/notices/seabios.txt"
 
 ls -la "$out"

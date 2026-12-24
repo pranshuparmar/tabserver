@@ -15,11 +15,8 @@ self.addEventListener('fetch', (event) => {
 });
 
 async function serve(request, url) {
-  const host = await findHost();
-  if (!host) {
-    return errorPage(503, 'Service Unavailable',
-      'The server was running in another tab, and that tab is gone.', 'Start a new server');
-  }
+  const { host, problem } = await waitForHost();
+  if (!host) return errorPage(503, 'Service Unavailable', problem, 'Start a new server');
 
   const headers = [['host', url.host]];
   for (const [name, value] of request.headers) headers.push([name, value]);
@@ -77,27 +74,48 @@ function responseHeaders(pairs) {
   return headers;
 }
 
-/** Asks every open host page whether it is the one with a running machine. */
-async function findHost() {
+/** Finds the tab with the running machine, and gives a busy one time to finish. */
+async function waitForHost() {
+  const deadline = Date.now() + 15000;
+  for (;;) {
+    const hosts = await askHosts();
+    const inState = (state) => hosts.find((h) => h.state === state);
+    if (inState('ready')) return { host: inState('ready').client };
+    if (!inState('busy')) {
+      return { problem: inState('paused')
+        ? 'The server is paused in another tab. You can make that tab the server again.'
+        : 'The server was running in another tab, and that tab is gone.' };
+    }
+    if (Date.now() > deadline) return { problem: 'The server is in another tab, but it is not answering.' };
+    await new Promise((resolve) => setTimeout(resolve, 200));
+  }
+}
+
+/** Asks every open host page how its machine is doing. */
+async function askHosts() {
   const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
   const hosts = windows.filter((c) => [root, root + 'index.html'].includes(new URL(c.url).pathname));
-  if (!hosts.length) return null;
-  return new Promise((resolve) => {
-    const timer = setTimeout(() => resolve(null), 3000);
-    let waiting = hosts.length;
-    for (const host of hosts) {
-      const { port1, port2 } = new MessageChannel();
-      port1.onmessage = ({ data }) => {
-        port1.close();
-        waiting -= 1;
-        if (data || !waiting) {
-          clearTimeout(timer);
-          resolve(data ? host : null);
-        }
-      };
-      host.postMessage({ type: 'tabserver:probe' }, [port2]);
-    }
-  });
+  const answers = hosts.map((client) => new Promise((resolve) => {
+    const { port1, port2 } = new MessageChannel();
+    const done = (state) => {
+      clearTimeout(timer);
+      port1.close();
+      resolve({ client, state });
+    };
+    // A page too busy to say so is busy.
+    const timer = setTimeout(done, 3000, 'busy');
+    // Tabs opened before an update answer with true or false.
+    port1.onmessage = ({ data }) => done(data === true ? 'ready' : data || 'busy');
+    client.postMessage({ type: 'tabserver:probe' }, [port2]);
+  }));
+  // Do not let a sleeping tab hold up the one that is running.
+  return Promise.race([
+    Promise.all(answers),
+    Promise.any(answers.map(async (answer) => {
+      if ((await answer).state !== 'ready') throw new Error('not this one');
+      return [await answer];
+    })).catch(() => Promise.all(answers)),
+  ]);
 }
 
 function errorPage(status, title, detail, action) {
